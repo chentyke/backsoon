@@ -27,7 +27,7 @@ import { registerRoot, launch, serve } from './dashboard.js';
 import { guideAvailable, openSetupGuide, printDesktopLink } from './onboarding.js';
 import { chatLabel } from './chat.js';
 import { checkNoticeAccess, retryNotice } from './notify.js';
-import { codexCommand } from './codex.js';
+import { codexCommand, inCodexSandbox } from './codex.js';
 import { scriptPath } from './progress.js';
 
 const help = {
@@ -188,10 +188,8 @@ async function register(action, v, p, argv, rules) {
   const destination = notify === 'off' ? null : v.thread || thread;
   if (notify !== 'off' && !destination)
     throw Error(msg('noThread'));
-  // Codex marks commands it runs in its sandbox. A worker started there keeps
-  // the sandbox and cannot reach Codex when the task ends, so refuse before
-  // anything runs and let Codex start it again outside the sandbox.
-  if (notify !== 'off' && (process.env.CODEX_SANDBOX || process.env.CODEX_SANDBOX_NETWORK_DISABLED))
+  // A worker inherits its sandbox and cannot report back after the task ends.
+  if (notify !== 'off' && inCodexSandbox())
     throw Error(msg('sandboxed'));
   let cwd = fs.realpathSync(v.cwd || '.');
   if (!fs.statSync(cwd).isDirectory()) throw Error(msg('badDirectory'));

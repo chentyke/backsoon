@@ -1,9 +1,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
+
+export function inCodexSandbox() {
+  if (process.env.CODEX_SANDBOX) return true;
+  if (!process.env.CODEX_SANDBOX_NETWORK_DISABLED) return false;
+  if (process.platform !== 'darwin') return true;
+  // An approved macOS launch can inherit the network flag. A null operation
+  // asks Seatbelt whether this process is sandboxed at all.
+  try {
+    const koffi = createRequire(import.meta.url)('koffi');
+    const check = koffi.load('/usr/lib/libsandbox.dylib').func('int sandbox_check(int, const char *, int, ...)');
+    return check(process.pid, null, 0) !== 0;
+  } catch {
+    return true;
+  }
+}
 
 // Codex desktop names the CLI it runs and appends it to PATH, after any
 // standalone install. An older `codex` found first does not speak the same
