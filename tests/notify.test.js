@@ -226,13 +226,27 @@ test('show reports an earlier resume warning as queued and retains its diagnosti
   assert.deepEqual(JSON.parse(await h.cli('show', id)).notice, { state:'queued', resumed:false, issues:1 });
 });
 
+const networkSandbox = ['-p', '(version 1)(allow default)(deny network*)'];
+
+async function canStartMacSandbox() {
+  try {
+    await exec('/usr/bin/sandbox-exec', [...networkSandbox, '/usr/bin/true'], { env: { ...process.env, LC_ALL: 'C' } });
+    return true;
+  } catch (error) {
+    // macOS refuses to apply a second sandbox when the test runner already has one.
+    if (error.stderr?.includes('sandbox_apply: Operation not permitted')) return false;
+    throw error;
+  }
+}
+
 test('inside the Codex sandbox a task that would notify is refused before anything runs', async t => {
   const h = sandbox(t);
+  const addSandbox = process.platform === 'darwin' && await canStartMacSandbox();
   for (const variable of ['CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) {
     const env = { ...h.env, [variable]: variable === 'CODEX_SANDBOX' ? 'seatbelt' : '1' };
     for (const args of [['start', '--', 'sh', '-c', 'echo ran >> runs'], ['demo']]) {
-      const run = process.platform === 'darwin' && variable === 'CODEX_SANDBOX_NETWORK_DISABLED'
-        ? exec('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)(deny network*)', entry, ...args], { cwd: h.dir, env })
+      const run = addSandbox && variable === 'CODEX_SANDBOX_NETWORK_DISABLED'
+        ? exec('/usr/bin/sandbox-exec', [...networkSandbox, entry, ...args], { cwd: h.dir, env })
         : exec(entry, args, { cwd: h.dir, env });
       await assert.rejects(run, e => e.stderr.includes(catalogs.en.sandboxed));
     }
@@ -246,6 +260,7 @@ test('inside the Codex sandbox a task that would notify is refused before anythi
 });
 
 test('an approved macOS retry with a stale network flag runs once and sends its completion', { skip: process.platform !== 'darwin' }, async t => {
+  if (!await canStartMacSandbox()) return t.skip('The approved retry requires a test runner outside the macOS sandbox');
   const h = sandbox(t);
   h.env.CODEX_SANDBOX_NETWORK_DISABLED = '1';
   const id = await h.cli('start', '--no-panel', '--', 'sh', '-c', 'echo ran >> runs');
