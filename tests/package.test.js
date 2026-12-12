@@ -1,13 +1,13 @@
 import { msg } from '../src/locale.js';
 import { panelModules } from '../src/dashboard.js';
-import { catalogs } from '../src/web/i18n.js';
+import { catalogs, rulesLines } from '../src/web/i18n.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import { once } from 'node:events';
 import path from 'node:path';
-import { rulesInstalled, setRules, setup } from '../src/setup.js';
+import { refreshRules, rulesInstalled, setRules, setup } from '../src/setup.js';
 import { entry } from '../src/store.js';
 import { exec, sandbox, until, port } from './helpers.js';
 
@@ -94,6 +94,42 @@ test('rerunning setup replaces only its block, preserves CRLF and leaves malform
   }
 });
 
+test('upgrading existing rules preserves each language, the symlink, permissions and surrounding text', async t => {
+  const h = sandbox(t), file = path.join(h.dir, 'AGENTS.md');
+  const target = path.join(h.dir, 'my-rules');
+  await refreshRules(path.join(h.dir, 'absent'));
+  assert.equal(fs.existsSync(path.join(h.dir, 'absent')), false);
+  fs.symlinkSync(target, file);
+  const samples = {
+    en: 'Before running a command, consider its duration. Use the BackSoon skill for the very first full build',
+    'zh-CN': '运行命令前先估计耗时。第一次完整构建、完整测试套件',
+    'zh-TW': '執行指令前先估計耗時。第一次完整建置、完整測試套件',
+    ja: 'コマンドを実行する前に所要時間を見積もってください。',
+    ko: '명령을 실행하기 전에 소요 시간을 가늠하세요.',
+  };
+  for (const [lang, text] of Object.entries(samples)) {
+    for (const nl of ['\r\n', '\n']) {
+      const before = '# 我的指令\n\n', after = '\r\n## Other rules\nKeep this';
+      const block = ['<!-- BackSoon: start -->', '## BackSoon', '', text, '<!-- BackSoon: end -->'].join(nl);
+      fs.writeFileSync(target, before + block + after, { mode: 0o640 });
+      fs.chmodSync(target, 0o640);
+      const refresh = () => setRules(undefined, h.dir, lang === 'en' ? 'ko' : 'en');
+      assert.equal((await refresh()).changed, true);
+      await Promise.all([refreshRules(h.dir), refreshRules(h.dir)]);
+      assert.equal((await refresh()).changed, false);
+      assert.equal(fs.readFileSync(file, 'utf8'), before + rulesLines(lang).join(nl) + after);
+      assert.equal(fs.readlinkSync(file), target);
+      assert.equal(fs.statSync(file).mode & 0o777, 0o640);
+    }
+  }
+  for (const untouched of ['# No opt-in', '<!-- BackSoon: start -->\nOrphan']) {
+    fs.writeFileSync(file, untouched);
+    if (untouched.startsWith('#')) await refreshRules(h.dir);
+    else await assert.rejects(refreshRules(h.dir), { message: msg('setupMarkers') });
+    assert.equal(fs.readFileSync(file, 'utf8'), untouched);
+  }
+});
+
 test('install the packed npm archive and run it outside the checkout', async (t) => {
   const h = sandbox(t),
     repo = path.dirname(entry),
@@ -162,7 +198,11 @@ test('install the packed npm archive and run it outside the checkout', async (t)
   const id = trial.stdout.trim();
   assert.match(id, /^[a-f0-9]{12}$/);
   h.write('release', '');
+  const instructions = path.join(env.CODEX_HOME, 'AGENTS.md');
+  fs.writeFileSync(instructions, '# Mine\n<!-- BackSoon: start -->\n运行命令前先估计耗时。\n<!-- BackSoon: end -->\n# End');
   await npm('install', '-g', '--prefix', prefix, '--no-audit', '--no-fund', tgz);
+  assert.equal(fs.readFileSync(instructions, 'utf8'), '# Mine\n' + rulesLines('zh-CN').join('\n') + '\n# End');
+  assert.equal(fs.existsSync(path.join(env.CODEX_HOME, 'hooks.json')), false);
   const installed = path.join(prefix, 'bin/backsoon');
   const run = (...args) =>
     exec(installed, args, { cwd: h.dir, env, timeout: 10000 }).then((v) => v.stdout.trim());

@@ -48,6 +48,7 @@
     "linux"
   ],
   "scripts": {
+    "postinstall": "node src/postinstall.js",
     "test": "node --test --test-concurrency=4 tests/*.test.js",
     "test:panel": "playwright test tests/panel.spec.js"
   },
