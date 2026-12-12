@@ -76,6 +76,49 @@ for (const [locale, messages] of Object.entries(catalogs)) {
   });
 }
 
+test('the task shadow follows the window through opening, closing and an early dismissal', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
+  await page.goto(new URL('/', url).href);
+  const dialog = page.locator('#task-window');
+  const row = page.locator('main .summary').first();
+  const sample = (opening, interrupt = false) => row.evaluate((button, { opening, interrupt }) => {
+    const surface = document.querySelector('#task-window .surface');
+    const dismiss = document.querySelector('#dismiss');
+    const shadow = () => getComputedStyle(surface).boxShadow;
+    (opening ? button : dismiss).click();
+    const motion = surface.getAnimations()[0];
+    const duration = motion.effect.getTiming().duration;
+    motion.pause();
+    motion.currentTime = 0;
+    const start = shadow();
+    motion.currentTime = duration / 4;
+    const midway = shadow();
+    if (interrupt) {
+      dismiss.click();
+      return { midway, resumed: shadow() };
+    }
+    motion.currentTime = duration;
+    const end = shadow();
+    motion.finish();
+    return { start, midway, end };
+  }, { opening, interrupt });
+
+  const card = await row.evaluate(button => getComputedStyle(button.closest('.card')).boxShadow);
+  const opening = await sample(true);
+  await expect(dialog).not.toHaveAttribute('data-phase', 'morph');
+  const sheet = await dialog.locator('.sheet').evaluate(el => getComputedStyle(el).boxShadow);
+  expect(opening.start).toBe(card);
+  expect(opening.end).toBe(sheet);
+  expect([card, sheet]).not.toContain(opening.midway);
+  const closing = await sample(false);
+  expect(closing.start).toBe(sheet);
+  expect(closing.end).toBe(card);
+  await expect(dialog).not.toBeVisible();
+  const { midway, resumed } = await sample(true, true);
+  expect(resumed).toBe(midway);
+  await expect(dialog).not.toBeVisible();
+});
+
 test('language menu works from the keyboard and closes when focus or a click leaves it', async ({ page }) => {
   await page.goto(new URL('/', url).href);
   await chooseLanguage(page, 'en');

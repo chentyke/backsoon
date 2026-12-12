@@ -191,8 +191,7 @@ dialog[open] { display: grid; place-items: center; }
 dialog { transition: --p var(--bar-dur) var(--bar-ease); }
 dialog::backdrop { background: transparent; }
 .scrim { position: absolute; inset: 0; background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
-.surface { position: absolute; display: none; border-radius: 28px; background: var(--surface); box-shadow: var(--card-shadow); pointer-events: none; overflow: hidden; }
-.shade { position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--sheet-shadow); }
+.surface { position: absolute; display: none; border-radius: 28px; background: var(--surface); pointer-events: none; overflow: hidden; }
 .surface .card { position: absolute; left: 0; top: 0; background: transparent; box-shadow: none; transition: none; }
 dialog[data-phase=morph] .surface { display: block; }
 .sheet {

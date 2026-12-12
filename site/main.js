@@ -582,7 +582,9 @@ sheet.querySelector('.cmd-copy').addEventListener('click', async event => {
 });
 
 function rectOf(el) { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }
-function frame(r, radius) { return { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: radius + 'px' }; }
+function frame(r, radius, boxShadow) {
+  return { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: radius + 'px', boxShadow };
+}
 function inset(r, to, radius) {
   return `inset(${r.y - to.y}px ${to.x + to.w - r.x - r.w}px ${to.y + to.h - r.y - r.h}px ${r.x - to.x}px round ${radius}px)`;
 }
@@ -603,16 +605,19 @@ async function openWindow(id, keyboard = false) {
   const ghost = row.cloneNode(true);
   ghost.removeAttribute('data-lifted');
   Object.assign(ghost.style, { position: 'absolute', left: 0, top: 0, width: from.w + 'px', background: 'transparent', boxShadow: 'none', transition: 'none' });
-  surface.replaceChildren(surface.firstElementChild, ghost);
+  surface.replaceChildren(ghost);
   win.dataset.phase = 'morph';
   row.dataset.lifted = '';
   scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
   ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'ease-out', fill: 'forwards' });
-  surface.querySelector('.shade').animate([{ opacity: 0 }, { opacity: 1 }], OPEN);
   sheet.animate([{ clipPath: inset(from, to, 16) }, { clipPath: inset(to, to, 28) }], OPEN);
   parts().forEach((el, i) => el.animate(RISE, { duration: 480, delay: 24 + i * 26, easing: EASE_OUT, fill: 'backwards' }));
-  await surface.animate([frame(from, 16), frame(to, 28)], OPEN).finished.catch(() => {});
+  const opening = surface.animate([
+    frame(from, 16, getComputedStyle(row).boxShadow), frame(to, 28, 'var(--sheet-shadow)'),
+  ], { ...OPEN, fill: 'both' });
+  await opening.finished.catch(() => {});
   delete win.dataset.phase;
+  opening.cancel();
   busyMorph = false;
 }
 
@@ -637,11 +642,13 @@ async function closeWindow() {
   scrim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: CLOSE.duration, easing: 'ease-out', fill: 'forwards' });
   parts().forEach(el => el.animate([{ opacity: 1 }, { opacity: 0, filter: 'blur(3px)' }], { duration: 140, easing: 'ease-in', fill: 'forwards' }));
   ghost?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 90, easing: 'ease-out', fill: 'both' });
-  surface.querySelector('.shade').animate([{ opacity: 1 }, { opacity: 0 }], { ...CLOSE, fill: 'forwards' });
   sheet.animate([{ clipPath: inset(from, from, 28) }, { clipPath: inset(to, from, 16) }], { ...CLOSE, fill: 'forwards' });
-  await surface.animate([frame(from, 28), frame(to, 16)], { ...CLOSE, fill: 'forwards' }).finished.catch(() => {});
+  await surface.animate([
+    frame(from, 28, 'var(--sheet-shadow)'), frame(to, 16, getComputedStyle(row).boxShadow),
+  ], { ...CLOSE, fill: 'both' }).finished.catch(() => {});
   done();
-  for (const el of [scrim, sheet, surface, surface.firstElementChild, ...parts()]) el.getAnimations().forEach(a => a.cancel());
+  surface.replaceChildren();
+  for (const el of [scrim, sheet, surface, ...parts()]) el.getAnimations().forEach(a => a.cancel());
 }
 scrim.addEventListener('click', closeWindow);
 sheet.querySelector('.win-close').addEventListener('click', closeWindow);
