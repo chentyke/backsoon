@@ -3,7 +3,9 @@ import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { receive, offerNotice, completionTurns } from '../src/receiver.js';
+import { receive, offerNotice, completionTurns, recordCompletion } from '../src/receiver.js';
+import { Watch } from '../src/chat.js';
+import { msg } from '../src/locale.js';
 import { setup } from '../src/setup.js';
 import { sandbox, until } from './helpers.js';
 
@@ -86,4 +88,73 @@ test('the real worker accepts a hook receipt and an interrupted turn queues its 
       assert.equal(output.length, 0);
     }
   }
+});
+
+test('two hook completions share a reply without requiring user messages, even when the receipt arrives late', async t => {
+  const h = sandbox(t);
+  const old = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = h.dir;
+  t.after(() => { if (old == null) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = old; });
+  const chat = randomUUID(), turn = randomUUID(), other = randomUUID();
+  const ids = ['aaaabbbbcccc', '111122223333'];
+  let turns = [{ id:turn, status:'completed' }];
+  const call = (method, params) => ({
+    data: method === 'thread/turns/list' ? turns : [
+      {item:{type:'agentMessage',phase:'final_answer',text:params.turnId === turn ? 'diagnosis' : 'unrelated'}},
+    ],
+  });
+  const watches = ['*', ...ids].map(after_task => new Watch({ chat, after_task }));
+  for (const watch of watches) assert.equal(await watch.check(call), null);
+  turns.unshift({id:other, status:'completed'});
+  await Promise.all(ids.map(id => recordCompletion(chat, id, turn)));
+  for (const watch of watches) assert.equal((await watch.check(call))[1], 'diagnosis');
+  assert.equal(await new Watch({chat:randomUUID(), after_task:ids[0]}).check(call), null);
+  turns[1].status = 'inProgress';
+  const later = new Watch({ chat, after_task:ids[0] });
+  assert.equal(await later.check(call), null);
+  turns[1].status = 'completed';
+  assert.equal((await later.check(call))[1], 'diagnosis');
+});
+
+test('wait-chat follows a real hook receipt across projects with no notification text in history', async t => {
+  const h = sandbox(t);
+  const chat = randomUUID(), turn = randomUUID();
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = h.dir;
+  t.after(() => { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; });
+  h.env.CODEX_THREAD_ID = chat;
+  delete h.env.BACKSOON_REMOTE;
+  const hook = (event, write) => receive({session_id:chat, turn_id:turn, hook_event_name:event}, write);
+  await hook('UserPromptSubmit');
+  const ids = await Promise.all([
+    h.cli('start', '--', 'echo', 'first'),
+    h.cli('start', '--batch', '--', 'echo', 'second', ':::', 'echo', 'third'),
+  ]);
+  const dir = path.join(h.dir,'backsoon-receivers',chat);
+  await until(() => ids.every(id => fs.existsSync(path.join(dir, id + '.json'))));
+  const delivered = [];
+  await hook('PostToolUse', data => delivered.push(data.hookSpecificOutput.additionalContext));
+  assert.equal(delivered.length, 1);
+  for (const id of ids) assert.ok(delivered[0].includes('[BackSoon ' + id + ' done]'));
+  assert.ok(delivered[0].includes(msg('batchSummary', { total:2, passed:2, failed:0 })));
+  assert.doesNotMatch(delivered[0], /first|second|third/);
+  await until(() => ids.every(id => completionTurns(chat)[id] === turn));
+  assert.deepEqual(h.calls(), []);
+  h.write('codex', '#!' + process.execPath + '\n' + `
+    const turn = ${JSON.stringify(turn)};
+    require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+      const q = JSON.parse(line);
+      if (!q.id) return;
+      let result = {};
+      if (q.method === 'thread/read') result = {thread:{id:q.params.threadId}};
+      if (q.method === 'thread/turns/list') result = {data:[{id:turn, status:'completed'}]};
+      if (q.method === 'thread/items/list' && q.params.turnId === turn)
+        result = {data:[{item:{type:'agentMessage',phase:'final_answer',text:'Both results reviewed'}}]};
+      console.log(JSON.stringify({id:q.id, result}));
+    });`);
+  h.env.CODEX_THREAD_ID = randomUUID();
+  h.env.BACKSOON_HOME = path.join(h.dir, '.backsoon');
+  const wait = await h.cli('wait-chat', chat, '--after-task', ids[1], '--timeout', '5', '--notify', 'off');
+  assert.equal((await h.ended(wait)).status, 'succeeded');
+  assert.match(await h.cli('logs', wait), /Both results reviewed/);
 });

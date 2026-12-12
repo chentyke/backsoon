@@ -112,3 +112,30 @@ test('an unreadable chat keeps its accepted completion queued and ineligible for
   await assert.rejects(h.cli('retry-notice', id), /no confirmed unsent/);
   assert.equal(h.calls().length, 1);
 });
+
+test('a combined Desktop message confirms the right task and records the receiving turn', async t => {
+  const {h, thread, profile} = desktop(t);
+  const run = await exec(entry, ['start', '--no-panel', '--', 'sh', '-c', 'echo "Error: wrong total" >&2; exit 1'],
+    {cwd:h.dir, env:h.env});
+  const id = run.stdout.trim();
+  assert.match(run.stderr, /final reply/);
+  assert.match(run.stderr, /direct resume service is unreachable/);
+  await until(() => fs.existsSync(path.join(h.dir, 'read-receipt')));
+  const text = h.calls()[0].at(-1);
+  assert.match(text, /Error: wrong total/);
+  const recorded = () => JSON.parse(fs.readFileSync(path.join(h.env.BACKSOON_HOME, id, 'notice.json')));
+  h.write('turns.json', JSON.stringify([{id:'wrong-turn',items:[
+    {type:'agentMessage',text}, {type:'userMessage',content:[{type:'text',text:'[BackSoon different done]'}]},
+  ]}]));
+  await until(() => fs.readFileSync(path.join(h.dir, 'read-receipt'), 'utf8') === 'wrong-turn');
+  assert.equal(recorded().state, 'queued');
+  await assert.rejects(h.cli('retry-notice', id), /no confirmed unsent/);
+  const combined = '[BackSoon 0123456789ab done] succeeded\n' + text;
+  h.write('turns.json', JSON.stringify([{id:'desktop-turn',items:[{type:'userMessage',content:[{type:'text',text:combined}]}]}]));
+  await until(() => recorded().state === 'resumed');
+  assert.equal(recorded().turnId, 'desktop-turn');
+  const index = path.join(profile, 'backsoon-receivers', thread, 'completions.json');
+  assert.deepEqual(JSON.parse(fs.readFileSync(index)), {[id]:'desktop-turn'});
+  assert.equal(recorded().issues, 0);
+  assert.deepEqual(h.calls(), [['queue','--thread',thread,'--message',text]]);
+});
