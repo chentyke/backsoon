@@ -21,6 +21,7 @@ import {
   tail,
   records,
   entry,
+  version,
   withFileLock,
 } from './store.js';
 import { registerRoot, launch, serve } from './dashboard.js';
@@ -372,7 +373,7 @@ export async function main([action, ...args]) {
     return;
   }
   if (action === '--version' || action === '-V') {
-    console.log(read(path.join(path.dirname(entry), 'package.json')).version);
+    console.log(version);
     return;
   }
   if (!Object.hasOwn(help, action)) throw Error(msg('unknownCommand', { action }));
