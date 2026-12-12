@@ -21,6 +21,8 @@ import {
   optional,
   save,
   withFileLock,
+  entry,
+  version,
 } from './store.js';
 
 const panelDir = () =>
@@ -95,19 +97,14 @@ function sendJson(res, code, data) {
     'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
   }).end(body);
 }
-// The guide's only write: add or remove the BackSoon block in AGENTS.md.
-// A page on another site cannot reach it: the Host and Origin must be this
-// server, the JSON body and custom headers force a CORS preflight that is
-// never answered, and the token only exists in the guide's own URL fragment.
-function fromGuide(req, token) {
-  const self = ['http://127.0.0.1:' + req.socket.localPort, 'http://localhost:' + req.socket.localPort];
+function fromPage(req, token, page = 'guide') {
   const sent = String(req.headers['x-backsoon-token'] || '');
-  return self.includes(req.headers.origin) && req.headers['x-backsoon-guide'] === '1' &&
+  return req.headers.origin === 'http://' + req.headers.host && req.headers['x-backsoon-' + page] === '1' &&
     /^application\/json\b/.test(req.headers['content-type'] || '') &&
-    sent.length === token.length && crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(token));
+    Buffer.byteLength(sent) === token.length && crypto.timingSafeEqual(Buffer.from(sent), Buffer.from(token));
 }
 async function changeRules(req, res, token, readStatus) {
-  if (!fromGuide(req, token)) return res.writeHead(403).end();
+  if (!fromPage(req, token)) return res.writeHead(403).end();
   let enabled, locale;
   try {
     ({ enabled, locale } = JSON.parse(await readBody(req)));
@@ -130,7 +127,7 @@ async function changeRules(req, res, token, readStatus) {
 // prompt is fixed here, and the page only picks its language, so the endpoint
 // can never put other text into the chat.
 async function sendDemo(req, res, token, demo) {
-  if (!fromGuide(req, token)) return res.writeHead(403).end();
+  if (!fromPage(req, token)) return res.writeHead(403).end();
   let locale;
   try {
     ({ locale } = JSON.parse(await readBody(req)));
@@ -154,12 +151,35 @@ async function sendDemo(req, res, token, demo) {
   const { state, detail } = await demo.pending;
   sendJson(res, state === 'failed' ? 502 : 200, { state, detail: detail || '' });
 }
-async function handle(req, res, onboarding, readStatus, token, demo) {
+async function handle(req, res, onboarding, readStatus, token, demo, updates) {
   const host = req.headers.host,
     port = req.socket.localPort;
   if (host !== '127.0.0.1:' + port && host !== 'localhost:' + port) {
     res.writeHead(403).end();
     return;
+  }
+  if (!onboarding && req.url === '/api/version' && req.method === 'GET') {
+    if (req.headers['x-backsoon-panel'] !== '1') return res.writeHead(403).end();
+    return sendJson(res, 200, { version, token });
+  }
+  if (!onboarding && req.url === '/api/update') {
+    if (req.headers['x-backsoon-panel'] !== '1') return res.writeHead(403).end();
+    if (req.method === 'GET') return sendJson(res, 200, { latest: await updates.available() });
+    if (req.method !== 'POST') return res.writeHead(405).end();
+    if (!fromPage(req, token, 'panel')) return res.writeHead(403).end();
+    // A keep-alive request on this socket would still reach the old panel.
+    res.setHeader('Connection', 'close');
+    let latest;
+    try {
+      ({ latest } = JSON.parse(await readBody(req)));
+    } catch {
+      return res.writeHead(400).end();
+    }
+    try {
+      return sendJson(res, 200, { version: await updates.install(latest) });
+    } catch {
+      return sendJson(res, 409, { error: 'updateFailed' });
+    }
   }
   if (onboarding && req.url === '/api/rules') {
     if (req.method !== 'POST') return res.writeHead(405, { Allow: 'POST' }).end();
@@ -215,10 +235,6 @@ async function handle(req, res, onboarding, readStatus, token, demo) {
     res.writeHead(404).end();
   }
 }
-function running() {
-  const panel = optional(panelFile());
-  return panel?.started && identity(panel.pid) === panel.started ? panel.url : null;
-}
 export async function serve(port, { onboarding = false } = {}) {
   let idle, pending;
   // The chat that ran setup, which the guide can ask to start the demo.
@@ -230,9 +246,21 @@ export async function serve(port, { onboarding = false } = {}) {
     return { ...status, demo: demo.thread ? demo.state ?? 'ready' : null };
   };
   const token = crypto.randomBytes(16).toString('hex');
+  // The active HTTP request survives close(). Reply once the new server
+  // listens on the same port. Task workers live in separate processes.
+  const updates = !onboarding && (await import('./update.js')).panelUpdater(panelDir(), async () => {
+    const port = server.address().port;
+    server.close();
+    try {
+      await detached(['_serve', String(port)]);
+    } catch (error) {
+      server.listen(port, '127.0.0.1');
+      throw error;
+    }
+  });
   const server = http.createServer((req, res) => {
     idle?.refresh();
-    void handle(req, res, onboarding, readStatus, token, demo);
+    handle(req, res, onboarding, readStatus, token, demo, updates).catch(() => res.writeHead(500).end());
   });
   server.listen(port, '127.0.0.1');
   try {
@@ -247,7 +275,7 @@ export async function serve(port, { onboarding = false } = {}) {
     return url + 'setup#' + token;
   }
   try {
-    save(panelFile(), { pid: process.pid, started: identity(process.pid), url });
+    save(panelFile(), { pid: process.pid, started: identity(process.pid), url, entry, version });
   } catch (e) {
     server.close();
     throw e;
@@ -268,7 +296,12 @@ export async function launch(chat, id) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error(msg('badPort'));
   const url = await withFileLock(
     path.join(panelDir(), 'panel-start.lock'),
-    () => running() || detached(['_serve', String(port)]),
+    () => {
+      const panel = optional(panelFile());
+      const running = panel?.started && identity(panel.pid) === panel.started;
+      if (running && panel.entry === entry && panel.version === version) return panel.url;
+      return detached(['_serve', running ? '0' : String(port)]);
+    },
   );
   return url + route;
 }

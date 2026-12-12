@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export const entry = fileURLToPath(new URL('../backsoon', import.meta.url));
+export const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export const taskId = /^[a-f0-9]{12}$/;
 export const now = () => Date.now() / 1000;
 export function home() {
