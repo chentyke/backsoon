@@ -87,16 +87,21 @@ export async function run(dir, ready) {
   try {
     if (stopping()) task.status = 'stopped';
     else {
-      const argv =
-        task.watch || task.attached_pid
-          ? [process.execPath, entry, task.watch ? '_watch' : '_observe', dir]
-          : task.argv;
+      const helper = task.batch ? '_batch' : task.watch ? '_watch' : task.attached_pid ? '_observe' : null;
+      const argv = helper ? [process.execPath, entry, helper, dir] : task.argv;
       child = spawn(argv[0], argv.slice(1), {
         cwd: task.cwd,
         detached: true,
-        stdio: task.watch ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
+        stdio: task.watch || task.batch ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
       });
-      if (task.watch) child.on('message', item => setActivity(task, item, now()));
+      if (task.watch || task.batch) child.on('message', item => {
+        setActivity(task, item, now());
+        if (task.batch && item.state === 'failed' && !task.first_failure && !stopping()) {
+          task.first_failure = item.id;
+          if (task.activities.some(other => other.state === 'running'))
+            output.alert(msg('batchFailed', { index: item.id, id: task.id }));
+        }
+      });
       let closed = false,
         failure;
       child.on('error', (e) => {
@@ -187,6 +192,16 @@ export async function run(dir, ready) {
     process.off('SIGINT', requestStop);
   }
   task.checked_at = task.ended = task.updated = now();
+  if (task.batch) {
+    const items = task.activities || [];
+    for (const item of items) {
+      if (item.state === 'running') item.state = 'stopped';
+    }
+    const passed = items.filter(item => item.state === 'succeeded').length;
+    const failed = items.filter(item => item.state === 'failed').length;
+    task.batchResult = { total: task.batch.length, passed, failed };
+    task.stage = msg('batchSummary', task.batchResult);
+  }
   Object.assign(task, {
     estimated_finish: null,
     estimated_finish_range: null,
@@ -201,9 +216,16 @@ export async function run(dir, ready) {
     return;
   }
   save(file, task);
+  if (!notices) return;
   const code = task.code == null ? '' : msg('noticeExit', { code: task.code });
+  const state = msg(task.status);
   const failed = task.status === 'failed' && failureExcerpt(tail(dir, 40));
-  await notices?.send(failed
-    ? msg('finishedFailed', { state: msg(task.status), code, output: failed, id: task.id })
-    : msg('finished', { state: msg(task.status), code, output: task.latest || msg('none') }), true);
+  if (failed) {
+    const output = task.batch ? task.stage + '\n' + failed : failed;
+    await notices.send(msg('finishedFailed', { state, code, output, id: task.id }), true);
+  } else if (task.batch) {
+    await notices.send(state + code + '\n' + task.stage, true);
+  } else {
+    await notices.send(msg('finished', { state, code, output: task.latest || msg('none') }), true);
+  }
 }

@@ -81,6 +81,7 @@ export function createTaskFormatter(locale) {
 
   function rowContext(task, view) {
     if (view.state === 'resolved') return task.resolution.reason;
+    if (task.batchResult) return msg('batchSummary', task.batchResult);
     const items = ordered(task.activities || []);
     const first = items[0];
     if (first?.state === 'needsInput' && view.active) return activityText(first) + ' — ' + msg(first.state);

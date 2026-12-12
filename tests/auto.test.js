@@ -25,6 +25,22 @@ test('auto keeps a four-second command inline and returns failures without a pan
   assert.deepEqual(h.calls(), []);
 });
 
+test('an inline batch can trigger a short installation exactly once without notifications', async t => {
+  const h = sandbox(t);
+  h.env.CODEX_APP_TOOLS_PIPE_PATH = 'desktop';
+  const run = (...args) => exec(entry, ['start', '--auto', ...args], { cwd: h.dir, env: h.env });
+  const batch = await run('--batch', '--', 'echo', 'one', ':::', 'echo', 'two');
+  const buildId = batch.stderr.match(/\[BackSoon ([a-f0-9]{12}) done\]/)[1];
+  assert.deepEqual(h.state(buildId).batchResult, { total: 2, passed: 2, failed: 0 });
+  const install = () => run('--after-success', buildId, '--', 'sh', '-c', 'echo done >> installs');
+  const first = await install();
+  const installId = first.stderr.match(/\[BackSoon ([a-f0-9]{12}) done\]/)[1];
+  assert.equal((await install()).stdout.trim(), installId);
+  assert.equal(fs.readFileSync(path.join(h.dir, 'installs'), 'utf8'), 'done\n');
+  assert.equal(fs.existsSync(h.panelFile), false);
+  assert.deepEqual(h.calls(), []);
+});
+
 test('auto waits ten seconds before switching to the panel and sends just one result', async t => {
   const h = sandbox(t);
   h.env.CODEX_APP_TOOLS_PIPE_PATH = 'desktop';

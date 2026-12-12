@@ -58,7 +58,7 @@ export class Output {
     const task = this.task;
     const previous = [task.percent, task.stage];
     Object.assign(task, { latest: line.slice(-1000), updated: now() });
-    if (!task.progress_script && !task.watch) {
+    if (!task.progress_script && !task.watch && !task.batch) {
       const recognized = this.activity.read(line, task.updated);
       const counts = /^\[([\d,]{1,20}) \/ ([\d,]{1,20})\]/.exec(line);
       if (counts) {

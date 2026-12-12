@@ -26,7 +26,7 @@ export function taskPercent(task) {
   if (state === 'succeeded' || state === 'resolved') return 100;
   if (Number.isFinite(task.percent) && task.percent >= 0 && task.percent <= 100) return task.percent;
   const items = task.activities || [];
-  if (items.length && items.every(item => item.kind === 'checks' || item.kind === 'chat'))
+  if (items.length && items.every(item => ['checks', 'chat', 'command'].includes(item.kind)))
     return 100 * finishedCount(items) / items.length;
   if (items.length === 1) {
     const { done, total } = items[0];
