@@ -2,6 +2,13 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { msg } from './locale.js';
 import { codexCommand } from './codex.js';
+
+// A reader in another process can see a live turn as interrupted until its end is recorded.
+export function turnFinished(turn, newer = false) {
+  if (turn.status === 'interrupted') return newer || turn.completedAt != null || !!turn.error;
+  return ['completed', 'failed'].includes(turn.status);
+}
+
 export class Rejected extends Error {
   constructor(error, method) {
     super(String(error.message || msg('rpcRejected')).slice(0, 400));

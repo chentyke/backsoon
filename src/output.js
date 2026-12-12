@@ -37,11 +37,11 @@ export class Output {
     });
     stream.on('end', () => this.line(partial));
   }
-  alert(message) {
+  alert(message, kind = 'alert') {
     this.task.last_alert = message;
     this.task.updated = now();
     save(this.stateFile, this.task);
-    this.notices?.send(msg('alertTriggered', { message }));
+    this.notices?.send(msg('alertTriggered', { message }), kind);
   }
   line(raw) {
     const line = stripVTControlCharacters(raw).replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\t' ? c : ''));

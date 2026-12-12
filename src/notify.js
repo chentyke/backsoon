@@ -1,5 +1,5 @@
 import { msg } from './locale.js';
-import { offerCompletion } from './receiver.js';
+import { offerNotice, recordCompletion } from './receiver.js';
 import { noticeTurn, usesDesktopQueue } from './receipt.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -93,7 +93,7 @@ export async function steer(thread, message, remote = 'unix://', startIdle = fal
       deadline,
     );
     return result.turnId === turn
-      ? ['steered', '']
+      ? ['steered', '', turn]
       : ['unknown', msg('wrongTurn')];
   } catch (e) {
     const refused =
@@ -150,12 +150,14 @@ export async function sendToChat(thread, message, remote = null) {
   const result = await queue({ notify: 'resume', notify_thread: thread, remote }, message);
   return { state: result.state, detail: result.detail || '' };
 }
-async function deliver(file, task, message, finished, issues) {
+async function deliver(file, task, message, issues, options) {
+  const finished = options.kind === 'done';
   let result;
   if (task.notify === 'steer') {
-    const state = finished ? await offerCompletion(task) : 'fallback';
-    result = { state, detail: state === 'unknown' ? msg('partialAck') : undefined };
-    if (state === 'fallback') {
+    result = await offerNotice(task, options);
+    if (result.state === 'superseded') return { state: 'superseded', issues };
+    if (result.state === 'unknown') result.detail = msg('partialAck');
+    if (result.state === 'fallback') {
       const [steered, detail, turnId] = await steer(task.notify_thread, message, task.remote, finished);
       result = { state: steered, detail, turnId };
     }
@@ -174,6 +176,15 @@ async function deliver(file, task, message, finished, issues) {
   const { retryable, ...outcome } = result;
   const issue = ['failed', 'unknown'].includes(result.state) || result.resumed === false;
   const notice = { ...outcome, time: now(), issues: issues + Number(issue) };
+  if (finished && notice.turnId && !task.remote) {
+    try {
+      await recordCompletion(task.notify_thread, task.id, notice.turnId);
+    } catch (error) {
+      // The chat already accepted it. A local recording failure must never trigger another send.
+      notice.issues++;
+      notice.detail = error.message;
+    }
+  }
   if (finished && retryable) notice.retryMessage = message;
   save(file, notice);
   return notice;
@@ -187,7 +198,7 @@ export async function retryNotice(dir, task) {
       throw Error(msg('noRetryNotice'));
     // If this process dies during delivery, another caller must not send a duplicate.
     save(file, { state: 'unknown', detail: msg('partialAck'), time: now(), issues: notice.issues });
-    return deliver(file, task, notice.retryMessage, true, notice.issues);
+    return deliver(file, task, notice.retryMessage, notice.issues, { kind: 'done' });
   });
 }
 
@@ -198,6 +209,7 @@ export class Notifications {
     this.onNotice = onNotice;
     this.pending = [];
     this.issues = 0;
+    this.progress = new AbortController();
     this.chain = Promise.resolve();
     this.count = 0;
   }
@@ -219,20 +231,28 @@ export class Notifications {
     const content = msg('matches', { count: this.count, lines: this.pending.join('\n') });
     this.pending = [];
     this.count = 0;
-    this.enqueue(content);
+    this.enqueue(content, 'match');
   }
-  enqueue(content, finished = false) {
+  enqueue(content, kind) {
     this.chain = this.chain.then(async () => {
       const task = this.task;
+      const finished = kind === 'done';
       const message = '[BackSoon ' + task.id + (finished ? ' done] ' : '] ') + task.name + '\n' + content;
-      const notice = await deliver(this.file, task, message, finished, this.issues);
+      const notice = await deliver(this.file, task, message, this.issues, {
+        kind, signal: finished ? undefined : this.progress.signal, includeAlert: this.includeAlert,
+      });
+      if (notice.state === 'superseded' && (kind === 'match' || kind === 'alert'))
+        this.includeAlert = true;
       this.issues = notice.issues;
     });
   }
-  send(content, finished = false) {
+  send(content, kind = 'alert') {
     this.onNotice?.();
+    // Release an unread hook alert so the next hook gets the result without
+    // waiting for a second tool call. Keep a hint for user-defined conditions.
+    if (kind === 'done') this.progress.abort();
     this.flush();
-    this.enqueue(content, finished);
+    this.enqueue(content, kind);
     return this.chain;
   }
 }

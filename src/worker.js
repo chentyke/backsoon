@@ -99,7 +99,7 @@ export async function run(dir, ready) {
         if (task.batch && item.state === 'failed' && !task.first_failure && !stopping()) {
           task.first_failure = item.id;
           if (task.activities.some(other => other.state === 'running'))
-            output.alert(msg('batchFailed', { index: item.id, id: task.id }));
+            output.alert(msg('batchFailed', { index: item.id, id: task.id }), 'batch');
         }
       });
       let closed = false,
@@ -134,7 +134,7 @@ export async function run(dir, ready) {
           if (t - (task.checked_at || 0) >= 5) task.checked_at = task.updated = t;
           if (task.warn_after && !task.warned_at && t - task.started >= task.warn_after) {
             task.warned_at = task.updated = t;
-            notices?.send(msg('warnAfter', { seconds: task.warn_after }));
+            notices?.send(msg('warnAfter', { seconds: task.warn_after }), 'reminder');
           }
           if (child.pid && task.progress_script && !sampling && t >= nextSample) startSample();
         }
@@ -222,10 +222,10 @@ export async function run(dir, ready) {
   const failed = task.status === 'failed' && failureExcerpt(tail(dir, 40));
   if (failed) {
     const output = task.batch ? task.stage + '\n' + failed : failed;
-    await notices.send(msg('finishedFailed', { state, code, output, id: task.id }), true);
+    await notices.send(msg('finishedFailed', { state, code, output, id: task.id }), 'done');
   } else if (task.batch) {
-    await notices.send(state + code + '\n' + task.stage, true);
+    await notices.send(state + code + '\n' + task.stage, 'done');
   } else {
-    await notices.send(msg('finished', { state, code, output: task.latest || msg('none') }), true);
+    await notices.send(msg('finished', { state, code, output: task.latest || msg('none') }), 'done');
   }
 }

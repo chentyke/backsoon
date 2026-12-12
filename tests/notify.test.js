@@ -77,12 +77,18 @@ test('default notifications interrupt an active turn, resume an idle chat and av
     assert.equal(h.state(id).notify, 'steer');
     assert.equal(n.state, expected);
     if (mode === 'idle') assert.equal(n.turnId, 'new-turn');
+    if (mode === 'active') assert.equal(n.turnId, 'turn');
     if (expected === 'queued') assert.ok(h.calls().at(-1).includes('--resume'));
     assert.equal(h.calls().length - count, expected === 'queued' ? 1 : 0);
     assert.equal(requests.filter((q) => q.method === 'turn/steer').length, mode.startsWith('idle') || mode === 'unloaded' ? 0 : 1);
     assert.equal(requests.filter((q) => q.method === 'turn/start').length, mode.startsWith('idle') ? 1 : 0);
   }
   behavior = 'active';
+  const thread = '10000000-1111-2222-3333-444444444444';
+  const remoteId = await h.cli('start', '--thread', thread, '--remote', 'unix://' + socket, '--', 'true');
+  const remoteNotice = await until(async () => JSON.parse(await h.cli('show', remoteId)).notice);
+  assert.equal(remoteNotice.turnId, 'turn');
+  assert.equal(fs.existsSync(path.join(h.dir, 'backsoon-receivers', thread, 'completions.json')), false);
   for (const mode of ['resume', 'queue', 'off']) {
     requests = [];
     const before = h.calls().length;
