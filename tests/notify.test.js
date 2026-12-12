@@ -247,6 +247,7 @@ test('inside the Codex sandbox a task that would notify is refused before anythi
     for (const args of [
       ['start', '--', 'sh', '-c', 'echo ran >> runs'],
       ['start', '--auto', '--', 'sh', '-c', 'echo ran >> runs'],
+      ['start', '--batch', '--', 'touch', 'runs', ':::', 'true'],
       ['demo'],
     ]) {
       const run = addSandbox && variable === 'CODEX_SANDBOX_NETWORK_DISABLED'

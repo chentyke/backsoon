@@ -126,6 +126,36 @@ test('language menu works from the keyboard and closes when focus or a click lea
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
+test('a real batch shows each command and a localized summary in the narrow panel', async ({ page }) => {
+  const env = { ...process.env, BACKSOON_HOME: path.join(dir, 'tasks'), XDG_STATE_HOME: dir, BACKSOON_LANG: 'en' };
+  const run = (...args) => exec(entry, args, { env, cwd: dir }).then(result => result.stdout.trim());
+  const id = await run('start', '--batch', '--no-panel', '--notify', 'off', '--name', 'Batch',
+    '--', 'echo', 'one', ':::', 'sh', '-c', 'while [ ! -f release-batch ]; do sleep .05; done; exit 7');
+  try {
+    await page.setViewportSize({ width: 370, height: 650 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(new URL('/tasks/' + id, url).href);
+    const dialog = page.getByRole('dialog', { name: 'Batch' });
+    await expect(dialog.locator('.big-num')).toHaveText('50%');
+    await expect(dialog.locator('#activities .activity')).toHaveCount(2);
+    await expect(dialog.locator('pre')).toContainText('[1] one');
+    fs.writeFileSync(path.join(dir, 'release-batch'), '');
+    await expect(dialog).toHaveAttribute('data-state', 'failed');
+    await expect(dialog.locator('.hint')).toContainText('2 commands, 1 succeeded, 1 failed');
+    await expect(dialog.locator('#activities .activity').first()).toContainText('[2]');
+    await page.keyboard.press('Escape');
+    await chooseLanguage(page, 'zh-CN');
+    const row = page.getByRole('button', {name:/Batch/});
+    await expect(row).toContainText('共 2 条命令，成功 1 条，失败 1 条');
+    await row.click();
+    await expect(dialog.locator('.hint')).toContainText('共 2 条命令，成功 1 条，失败 1 条');
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+  } finally {
+    fs.writeFileSync(path.join(dir, 'release-batch'), '');
+    await until(async () => JSON.parse(await run('show', id)).ended);
+  }
+});
+
 test('compact sidebar keeps checks grouped and unchanged polls preserve expanded shards', async ({ page }) => {
   await page.setViewportSize({ width: 370, height: 650 });
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' });

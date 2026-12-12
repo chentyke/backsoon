@@ -29,6 +29,7 @@ import { chatLabel } from './chat.js';
 import { checkNoticeAccess, retryNotice } from './notify.js';
 import { codexCommand, inCodexSandbox } from './codex.js';
 import { scriptPath } from './progress.js';
+import { batchCommands } from './batch.js';
 
 const help = {
   start: msg('helpStart'),
@@ -61,7 +62,7 @@ const progress = {
 };
 const schema = {
   setup: { rules: 'boolean', 'no-rules': 'boolean', 'skill-only': 'boolean', 'no-open': 'boolean' },
-  start: { ...common, ...progress, auto: 'boolean', 'alert-on': 'string', 'after-success': 'string' },
+  start: { ...common, ...progress, auto: 'boolean', batch: 'boolean', 'alert-on': 'string', 'after-success': 'string' },
   attach: { ...common, ...progress },
   'wait-chat': { ...common, 'after-task': 'string', 'final-line': 'string', timeout: 'string' },
   resolve: { reason: 'string' },
@@ -199,7 +200,12 @@ async function register(action, v, p, argv, rules) {
   const extra = {};
   if (v.auto) extra.auto = true;
   let name = v.name;
-  if (action === 'attach') {
+  if (v.batch) {
+    if (v['progress-script']) throw Error(msg('batchProgress'));
+    extra.batch = batchCommands(argv);
+    name ||= msg('batchName', { count: extra.batch.length });
+    argv = ['backsoon', 'start', '--batch', '--', ...argv];
+  } else if (action === 'attach') {
     const pid = Number(p[0]);
     const start = identity(pid);
     if (!start) throw Error(msg('noProcess'));
@@ -272,6 +278,7 @@ async function register(action, v, p, argv, rules) {
     if (lines.length) console.log(lines.join('\n'));
     const code = result.code ?? 1;
     console.error('[BackSoon ' + id + ' done] ' + msg(result.status) + msg('noticeExit', { code }));
+    if (result.batch) console.error(result.stage);
     process.exitCode = code < 0 ? 128 - code : code;
     return;
   }
@@ -344,16 +351,12 @@ export async function main([action, ...args]) {
     return;
   }
   if (action === '_demo') return (await import('./demo.js')).runDemo();
-  if (action === '_observe' || action === '_watch') {
+  if (action === '_observe' || action === '_watch' || action === '_batch') {
     const task = read(path.join(args[0], 'task.json'));
-    if (action === '_hook') {
-    const { receive } = await import('./receiver.js');
-    let input = '';
-    for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk;
-    await receive(JSON.parse(input));
-    return;
-  }
-  if (action === '_observe') await observe(task);
+    if (action === '_batch') {
+      const { runBatch } = await import('./batch.js');
+      process.exitCode = await runBatch(task.batch);
+    } else if (action === '_observe') await observe(task);
     else {
       const { waitChat } = await import('./chat.js');
       const results = await Promise.all((task.watch.chats || [task.watch.chat]).map(chat =>
