@@ -8,7 +8,7 @@ export default {
   "noticePermission": "작업 {id}을 시작했습니다. Codex에 연결할 권한이 없습니다. backsoon show {id}로 결과를 확인하세요. 완료 알림을 보내지 못했다면 연결 권한을 받은 후 backsoon retry-notice {id}를 실행하세요.",
   "noRetryNotice": "보내지 않은 것으로 확인된 완료 알림이 없습니다.",
   "retryNotice": "알림 다시 보내기",
-  "helpStart": "start [옵션] -- 명령 [인수…]",
+  "helpStart": "start [--auto] [옵션] -- 명령 [인수…]",
   "helpAttach": "attach PID [옵션]",
   "helpShow": "show 작업ID",
   "helpLogs": "logs 작업ID",

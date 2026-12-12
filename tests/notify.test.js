@@ -244,7 +244,11 @@ test('inside the Codex sandbox a task that would notify is refused before anythi
   const addSandbox = process.platform === 'darwin' && await canStartMacSandbox();
   for (const variable of ['CODEX_SANDBOX', 'CODEX_SANDBOX_NETWORK_DISABLED']) {
     const env = { ...h.env, [variable]: variable === 'CODEX_SANDBOX' ? 'seatbelt' : '1' };
-    for (const args of [['start', '--', 'sh', '-c', 'echo ran >> runs'], ['demo']]) {
+    for (const args of [
+      ['start', '--', 'sh', '-c', 'echo ran >> runs'],
+      ['start', '--auto', '--', 'sh', '-c', 'echo ran >> runs'],
+      ['demo'],
+    ]) {
       const run = addSandbox && variable === 'CODEX_SANDBOX_NETWORK_DISABLED'
         ? exec('/usr/bin/sandbox-exec', [...networkSandbox, entry, ...args], { cwd: h.dir, env })
         : exec(entry, args, { cwd: h.dir, env });

@@ -8,7 +8,7 @@ export default {
   "noticePermission": "Task {id} is running. This process lacks permission to connect to Codex. Check backsoon show {id} for the result. If delivery fails before sending, run backsoon retry-notice {id} with permission to connect.",
   "noRetryNotice": "There is no confirmed unsent completion message to retry.",
   "retryNotice": "Resend notification",
-  "helpStart": "start [options] -- command [args…]",
+  "helpStart": "start [--auto] [options] -- command [args…]",
   "helpAttach": "attach PID [options]",
   "helpShow": "show TASK_ID",
   "helpLogs": "logs TASK_ID",

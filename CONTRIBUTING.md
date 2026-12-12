@@ -32,7 +32,7 @@ Open the printed URL and expand the task. The CLI and panel run from source. Rel
 
 Before the first panel test, run `npx --no-install playwright install chromium`. On Linux, add `--with-deps` if system libraries are missing. If Google Chrome is already installed, use `BACKSOON_TEST_BROWSER=chrome npm run test:panel`.
 
-CI runs the command and package tests on Ubuntu and macOS with Node.js 22 and 24. Ubuntu also runs the browser tests. To inspect the package file list locally, run `npm pack --dry-run`.
+The command suite runs up to four test files at once. Several files launch their own workers, local services and compilers, so starting all of them together can delay time-sensitive notification checks. CI runs the command and package tests on Ubuntu and macOS with Node.js 22 and 24. Ubuntu also runs the browser tests. To inspect the package file list locally, run `npm pack --dry-run`.
 
 ## Prepare the website download
 

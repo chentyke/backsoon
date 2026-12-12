@@ -11,6 +11,8 @@ import { Estimate, pastRange, sample, signalGroup } from './progress.js';
 import { ciQuery, sampleCI, setActivity } from './activity.js';
 import { Notifications } from './notify.js';
 
+const inlineSeconds = 10;
+
 export async function run(dir, ready) {
   const file = path.join(dir, 'task.json'),
     stopFile = path.join(dir, 'stop');
@@ -24,7 +26,17 @@ export async function run(dir, ready) {
   process.on('SIGTERM', requestStop);
   process.on('SIGINT', requestStop);
   const stopping = () => requested || fs.existsSync(stopFile);
-  const notices = task.notify_thread ? new Notifications(dir, task) : null;
+  const history = task.auto ? pastRange(path.dirname(dir), task) : null;
+  let inline = task.auto && (!history || history[0] - task.started < inlineSeconds);
+  let timer;
+  // Only this worker chooses how to return the result. The command never restarts.
+  function background() {
+    if (!inline) return;
+    inline = false;
+    clearTimeout(timer);
+    ready();
+  }
+  const notices = task.notify_thread ? new Notifications(dir, task, background) : null;
   const output = new Output(dir, task, notices);
   const ci = !task.progress_script && ciQuery(task.argv);
   if (ci && task.attached_pid) ci.bin = 'gh';
@@ -70,7 +82,8 @@ export async function run(dir, ready) {
         sampling = null;
       });
   }
-  ready();
+  if (inline) timer = setTimeout(background, inlineSeconds * 1000);
+  else ready();
   try {
     if (stopping()) task.status = 'stopped';
     else {
@@ -96,7 +109,7 @@ export async function run(dir, ready) {
       output.stream(child.stderr);
       task.status = 'running';
       save(file, task);
-      const estimate = new Estimate(pastRange(path.dirname(dir), task));
+      const estimate = new Estimate(task.auto ? history : pastRange(path.dirname(dir), task));
       let stopAt = null,
         lastWrite = 0,
         savedUpdate;
@@ -179,6 +192,14 @@ export async function run(dir, ready) {
     estimated_finish_range: null,
     estimate_from_history: false,
   });
+  clearTimeout(timer);
+  if (inline && process.connected) {
+    task.notify = 'off';
+    task.notify_thread = null;
+    save(file, task);
+    ready('inline');
+    return;
+  }
   save(file, task);
   const code = task.code == null ? '' : msg('noticeExit', { code: task.code });
   const failed = task.status === 'failed' && failureExcerpt(tail(dir, 40));

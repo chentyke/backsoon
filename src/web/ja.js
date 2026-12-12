@@ -8,7 +8,7 @@ export default {
   "noticePermission": "タスク {id} を開始しました。Codex への接続権限がありません。結果は backsoon show {id} で確認できます。完了通知を送信できなかった場合は、接続権限を取得して backsoon retry-notice {id} を実行してください。",
   "noRetryNotice": "未送信と確認できる完了通知はありません。",
   "retryNotice": "通知を再送",
-  "helpStart": "start [オプション] -- コマンド [引数…]",
+  "helpStart": "start [--auto] [オプション] -- コマンド [引数…]",
   "helpAttach": "attach PID [オプション]",
   "helpShow": "show タスクID",
   "helpLogs": "logs タスクID",

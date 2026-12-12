@@ -31,6 +31,7 @@ export function sandbox(t) {
     BACKSOON_LANG: 'en',
     BACKSOON_HOME: path.join(dir, 'tasks'),
     XDG_STATE_HOME: path.join(dir, 'state'),
+    CODEX_HOME: dir,
     CODEX_THREAD_ID: 'origin',
     BACKSOON_REMOTE: 'unix:///unused',
     PATH: dir + path.delimiter + process.env.PATH,

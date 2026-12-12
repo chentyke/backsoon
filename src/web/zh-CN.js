@@ -8,7 +8,7 @@ export default {
   "noticePermission": "任务 {id} 已启动。当前进程没有权限连接 Codex，请用 backsoon show {id} 查看结果。如果完成通知未能发出，可在获得连接权限后运行 backsoon retry-notice {id}。",
   "noRetryNotice": "没有可以确认尚未发出的完成通知。",
   "retryNotice": "补发通知",
-  "helpStart": "start [选项] -- 命令 [参数…]",
+  "helpStart": "start [--auto] [选项] -- 命令 [参数…]",
   "helpAttach": "attach 进程号 [选项]",
   "helpShow": "show 任务编号",
   "helpLogs": "logs 任务编号",

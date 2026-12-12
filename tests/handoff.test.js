@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { once } from 'node:events';
+import { WebSocketServer } from 'ws';
 import { entry, withFileLock } from '../src/store.js';
 import { exec, port, sandbox, until } from './helpers.js';
 
@@ -9,6 +11,17 @@ for (const timing of ['during handoff', 'after handoff']) {
   test('compile then install once when completion arrives ' + timing, async t => {
     const h = sandbox(t);
     h.env.CODEX_APP_TOOLS_PIPE_PATH = 'desktop';
+    const service = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await once(service, 'listening');
+    service.on('connection', socket => socket.on('message', raw => {
+      const q = JSON.parse(raw);
+      if (!q.id) return;
+      const result = q.method === 'thread/read' ? { thread: { status: { type: 'active' } } } :
+        q.method === 'thread/turns/list' ? { data: [] } : {};
+      socket.send(JSON.stringify({ id:q.id, result }));
+    }));
+    t.after(() => service.close());
+    h.env.BACKSOON_REMOTE = 'ws://127.0.0.1:' + service.address().port;
     h.env.BACKSOON_PORT = String(await port());
     h.write('hello.c', '#include <stdio.h>\nint main(void) { puts("Installed"); }\n');
     const start = () => exec(entry, ['start', '--', 'sh', '-ec',
