@@ -2,7 +2,7 @@
 
 <p align="center"><a href="https://backsoon.dev">backsoon.dev</a> / <a href="README.md">English</a> / <a href="README.zh-CN.md">简体中文</a> / <a href="README.zh-TW.md">繁體中文</a> / <a href="README.ja.md">日本語</a> / <a href="README.ko.md">한국어</a></p>
 
-BackSoon lets Codex hand off long commands instead of babysitting them. Codex starts the command and ends its turn, so no tokens go into polling and build logs stay out of its context. When the command finishes, a short result comes back to the chat that started it, and a local panel shows every task in the meantime.
+BackSoon runs long commands while Codex continues other work. When only waiting remains, Codex ends the turn. A short result returns to the original chat when the command finishes. Logs and live progress stay available in a local panel, so Codex can follow the task without repeatedly asking for updates.
 
 ## Install
 

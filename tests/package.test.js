@@ -26,6 +26,16 @@ test('setup installs the skill and hooks, adds the AGENTS.md rule only when aske
   const rules = fs.readFileSync(file, 'utf8');
   assert.match(rules, /backsoon attach PID/);
   assert.match(rules, /--after-success BUILD_ID/);
+  assert.match(rules, /30.*--progress-script/);
+  assert.ok(Object.values(catalogs).some(c => rules.includes(c.agentsRuleModes)));
+  for (const messages of Object.values(catalogs)) {
+    assert.match(messages.agentsRuleStart, /10/);
+    assert.match(messages.agentsRuleModes, /backsoon start --auto -- COMMAND/);
+    assert.match(messages.agentsRuleModes, /10/);
+    assert.match(messages.agentsRuleProgress, /30.*--progress-script/);
+  }
+  assert.match(rules, /--batch/);
+  assert.doesNotMatch(rules, /send a final reply immediately/);
   assert.equal(rules.split('<!-- BackSoon: start -->').length, 2);
   assert.deepEqual(await setup(options), { rules: true });
   assert.equal(fs.readFileSync(file, 'utf8'), rules);

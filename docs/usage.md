@@ -1,10 +1,10 @@
 # Usage
 
-[README](../README.md) · Usage · [简体中文](zh-CN/usage.md)
+[README](../README.md) / Usage / [简体中文](zh-CN/usage.md)
 
 ## Commands
 
-Run these in the project that owns the task. Starting a task prints its ID to standard output.
+Run these in the project that owns the task. A background task prints its ID to standard output. Codex can keep working on independent steps and handle results as they arrive. When only waiting remains, it ends the turn.
 
 ```sh
 backsoon start --name "PR checks" -- gh pr checks 42 --watch --interval 30
@@ -18,9 +18,27 @@ backsoon demo
 
 `backsoon demo` starts a sample task: a simulated release check of about 40 seconds that shows progress, parallel jobs, a blocker and an estimate in the panel, then reports back like any other task. It changes nothing in the project. Outside a Codex chat it runs for the panel alone.
 
+### Choose when to run in the background
+
+Run commands you expect to finish within 10 seconds directly, including quick full builds, test suites and retries. Use recent comparable runs as a guide. Use `backsoon start` for known long jobs such as large downloads and CI waits.
+
+When unsure, use `backsoon start --auto -- npm run lint`. If the command finishes within 10 seconds, the CLI prints up to 80 recent log lines, writes `[BackSoon ID done]` and the status to stderr, and returns the command's exit code. BackSoon keeps the task record but skips the panel and chat notification.
+
+After 10 seconds the same process continues in the background and the CLI returns a task ID. An alert can switch it to the background sooner. It skips the wait if the last three comparable successful runs each took at least 10 seconds and the slowest took at most twice as long as the fastest.
+
+### Report independent commands together
+
+```sh
+backsoon start --batch --name "Checks" -- npm run lint ::: npm run test:unit
+```
+
+Run quick groups directly. When the duration is uncertain, use `backsoon start --auto --batch` to give the group 10 seconds to finish inline.
+
+Separate 2 to 256 independent commands with `:::`. They run in parallel in the same working directory under one ID. The panel shows each command, and log lines begin with its number. The first failure triggers an alert if another command is still running. When all commands finish, one summary reports the totals. The batch succeeds only if every command succeeds. Stopping the batch stops all of its commands. Use separate tasks for commands that depend on one another or need individual progress scripts.
+
 Arguments after `--` go straight to the executable. Use `sh -c '…'` for pipes or other shell syntax. Use `--cwd` to choose the command's working directory. Stopping a command stops its process group. For a failed command whose intended outcome you have independently verified, use `backsoon resolve TASK_ID --reason "what I checked"`. The panel keeps the original exit code.
 
-For a build followed by installation, start the build with `backsoon start`. In the completion turn, run `backsoon start --after-success BUILD_ID -- INSTALL_COMMAND`. The build must have succeeded. Repeating the same follow-up from the same working directory returns the original installation's ID, including after it finishes. A different command is rejected. If the installation itself fails, check its result before explicitly retrying.
+After a successful BackSoon build, run `backsoon start --after-success BUILD_ID -- INSTALL_COMMAND`. For quick installations or uncertain durations, use `backsoon start --auto --after-success BUILD_ID -- INSTALL_COMMAND`. Repeating the same follow-up from the same working directory returns the original installation's ID, including after it finishes. A different command is rejected. If the installation itself fails, check its result before explicitly retrying.
 
 ## Open the panel
 
@@ -48,9 +66,11 @@ Direct `gh pr checks --watch` and `gh run watch RUN_ID` commands also read check
 
 A task started from inside the Codex sandbox could not reach Codex when it ends, so BackSoon refuses to start one there unless notifications are off. Nothing runs; Codex starts the same command again with escalated permissions.
 
-The destination defaults to `CODEX_THREAD_ID`. Use `--thread CHAT_ID` to choose another chat or `--remote` to select the service that owns it. BackSoon uses the CLI recorded when the task started. A hook can receive a completion while the chat is active.
+The destination defaults to `CODEX_THREAD_ID`. Use `--thread CHAT_ID` to choose another chat or `--remote` to select the service that owns it. In a Desktop chat created by Codex, BackSoon reads the originating turn ID at launch. In the default mode, a trusted hook for that turn can deliver alerts and results when a tool returns or the turn tries to finish. This works without a separate local daemon. Once a hook confirms the turn, BackSoon keeps notices available while that turn remains active in the same Desktop process, including during long tool calls. After delivery, `backsoon show TASK_ID` reports `state: received` and the turn ID.
 
-BackSoon uses the CLI that Codex desktop names in `CODEX_APP_RUNTIME_CLI_PATH` before any `codex` on `PATH`, and adds `--resume` only when its `queue` command accepts it. In Codex desktop, a queued completion goes into the chat’s queue without a resume request, because Desktop starts queued input for a chat it has open and a request would hand the chat to a separate daemon. For a local chat, BackSoon then reads the chat’s history for up to a minute. When a turn carrying the completion appears, `backsoon show TASK_ID` records `state: resumed` and the turn ID. Otherwise it records `state: queued` with `resumed: false`. This happens when Codex desktop has not opened the chat since it started. Opening the chat in Codex starts the queued result; send “continue” there only if it still does not continue. The message is already in the chat’s queue, so BackSoon never sends it again. A disconnect after a direct send leaves delivery uncertain.
+If a task finishes before the hook picks up a reminder or a batch failure alert, the hook delivers just the result. An unread output match or custom alert adds a hint to inspect the task and its logs. Hook messages omit command output and user-defined labels.
+
+BackSoon uses the CLI that Codex desktop names in `CODEX_APP_RUNTIME_CLI_PATH` before any `codex` on `PATH`, and adds `--resume` only when its `queue` command accepts it. In Codex desktop, a queued completion goes into the chat’s queue without a resume request, because Desktop starts queued input for a chat it has open and a request would hand the chat to a separate daemon. For a local chat, BackSoon then reads the chat’s history for up to a minute. When a turn carrying the completion appears, `backsoon show TASK_ID` records `state: resumed` and the turn ID. Otherwise it records `state: queued` with `resumed: false`. An open chat can process queued input after its current turn ends. If the chat is closed, open it in Codex to let Desktop process its queue. The message is already in the chat’s queue, so BackSoon never sends it again. A disconnect after a direct send leaves delivery uncertain.
 
 A failed command’s notice includes the last lines of output, the latest error line above them, and `backsoon logs TASK_ID` for the full log. If the local service denies access at startup, BackSoon prints the task ID and a warning. Follow the task with `backsoon show TASK_ID`. When the panel offers `backsoon retry-notice TASK_ID`, run it with permission to connect to send the original completion message. This leaves the command’s result intact. If delivery is uncertain, check the destination chat.
 
@@ -69,9 +89,11 @@ By default, `wait-chat` waits for the current turn in another local chat, or ret
 
 You can start waiting before a new chat receives its first prompt. Use `--timeout SECONDS` to limit the wait.
 
+When local delivery is confirmed, BackSoon saves the receiving turn ID in `notice.turnId` and maps the task ID to it under `$CODEX_HOME/backsoon-receivers/<chat>/completions.json`. This lets another project find the reply even when several completions reached the same turn through a hook. For queues without a confirmed turn ID, BackSoon looks for completion markers in the chat history.
+
 ## Task data
 
-Task records and roughly the latest 2 MiB of logs per task live in `.backsoon/` under the current directory. Set `BACKSOON_HOME` to choose another location. Records include command arguments, paths, chat IDs and output. Chat notifications may include matching lines or the last line of output. Check these before sharing logs or screenshots. The default task directory ignores its contents in Git. If you choose a custom directory, add it to your project's ignore rules.
+Task records and roughly the latest 2 MiB of logs per task live in `.backsoon/` under the current directory. Set `BACKSOON_HOME` to choose another location. Records include command arguments, paths, chat IDs and output. Chat notifications may include matching lines, the final output line, or a short log excerpt when a command fails. Check these before sharing logs or screenshots. The default task directory ignores its contents in Git. If you choose a custom directory, add it to your project's ignore rules.
 
 ## Progress and alerts
 

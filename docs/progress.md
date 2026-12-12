@@ -4,7 +4,11 @@
 
 ## Progress scripts
 
-BackSoon reads percentages and Bazel action counts from output. For multi-stage work, pass `--progress-script ./progress.mjs`. For example, a converter that writes one result file per input can report actual completed work:
+For jobs expected to take over 30 seconds, the BackSoon skill sets up progress before launch whenever it can measure the work. BackSoon reads percentages and Bazel action counts from output. Groups started with `--batch` already report completed commands and cannot take a progress script.
+
+For other jobs, pass `--progress-script ./progress.mjs`. Count bytes, files or items for the whole job. For a fixed sequence, report completed steps, for example `{"percent":50,"stage":"2 of 4 steps complete, running tests"}`. With no reliable total, report the current stage alone. Elapsed time and the percentage of a single file cannot tell you how much of the whole job is done.
+
+Here is a converter that writes one result file per input.
 
 ```js
 import { readFileSync, statSync } from 'node:fs';

@@ -2,7 +2,7 @@
 
 <p align="center"><a href="https://backsoon.dev">backsoon.dev</a> / <a href="README.md">English</a> / <a href="README.zh-CN.md">简体中文</a> / <a href="README.zh-TW.md">繁體中文</a> / <a href="README.ja.md">日本語</a> / <a href="README.ko.md">한국어</a></p>
 
-BackSoon を使うと、Codex は時間のかかるコマンドを見張り続けずに任せられます。コマンドを開始したらすぐにターンを終えるので、ポーリングでトークンを使うことも、長いログで大切なコンテキストを埋めることもありません。終わると短い結果だけが元のチャットに届き、その間はローカルのパネルで各タスクの状況を確認できます。
+BackSoon が時間のかかるコマンドをバックグラウンドで実行する間、Codex はほかの作業を続けられます。あとは待つだけになったらターンを終了し、完了すると元のチャットに短い結果が届きます。Codex が何度も確認しなくても、ローカルのパネルで進捗やログをいつでも確認できます。
 
 ## インストール
 

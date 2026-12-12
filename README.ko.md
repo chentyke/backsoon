@@ -2,7 +2,7 @@
 
 <p align="center"><a href="https://backsoon.dev">backsoon.dev</a> / <a href="README.md">English</a> / <a href="README.zh-CN.md">简体中文</a> / <a href="README.zh-TW.md">繁體中文</a> / <a href="README.ja.md">日本語</a> / <a href="README.ko.md">한국어</a></p>
 
-BackSoon을 쓰면 Codex가 오래 걸리는 명령을 지켜보며 기다리지 않고 맡겨 둘 수 있습니다. 명령을 시작하고 바로 턴을 끝내므로 폴링에 토큰을 쓰지 않고, 긴 로그가 소중한 컨텍스트를 채우지도 않습니다. 명령이 끝나면 짧은 결과만 시작한 채팅으로 돌아오고, 그동안 로컬 패널에서 모든 작업의 상태를 볼 수 있습니다.
+BackSoon이 오래 걸리는 명령을 백그라운드에서 실행하는 동안 Codex는 다른 작업을 계속합니다. 기다리는 일만 남으면 이번 턴을 끝내고, 명령이 끝나면 짧은 결과가 원래 채팅으로 돌아옵니다. Codex가 진행 상황을 반복해서 묻지 않아도 로컬 패널에서 진행 상황과 로그를 언제든 확인할 수 있습니다.
 
 ## 설치
 
