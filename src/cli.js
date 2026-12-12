@@ -61,7 +61,7 @@ const progress = {
 };
 const schema = {
   setup: { rules: 'boolean', 'no-rules': 'boolean', 'skill-only': 'boolean', 'no-open': 'boolean' },
-  start: { ...common, ...progress, 'alert-on': 'string', 'after-success': 'string' },
+  start: { ...common, ...progress, auto: 'boolean', 'alert-on': 'string', 'after-success': 'string' },
   attach: { ...common, ...progress },
   'wait-chat': { ...common, 'after-task': 'string', 'final-line': 'string', timeout: 'string' },
   resolve: { reason: 'string' },
@@ -158,8 +158,8 @@ async function startWorker(root, task, parentId) {
     save(path.join(dir, 'task.json'), task);
     // Reserve before spawning: losing the CLI after launch must never run the installation twice.
     if (reservation) save(reservation, { id: task.id });
-    await detached(['_run', dir]);
-    return task.id;
+    const result = await detached(['_run', dir]);
+    return { id: task.id, inline: result === 'inline' };
   }
   if (parentId === undefined) return start();
   const parent = folder(parentId, root);
@@ -172,7 +172,7 @@ async function startWorker(root, task, parentId) {
       const saved = read(path.join(folder(previous.id, root), 'task.json'));
       if (saved.cwd !== task.cwd || JSON.stringify(saved.argv) !== JSON.stringify(task.argv))
         throw Error(msg('followUpConflict', { id: saved.id }));
-      return saved.id;
+      return { id: saved.id };
     }
     task.after_success = parentId;
     return start(reservation);
@@ -197,6 +197,7 @@ async function register(action, v, p, argv, rules) {
   if (!(interval >= 0.25 && interval <= 86400)) throw Error(msg('badInterval'));
   if (v.match) checkPattern(v.match, '--match');
   const extra = {};
+  if (v.auto) extra.auto = true;
   let name = v.name;
   if (action === 'attach') {
     const pid = Number(p[0]);
@@ -262,14 +263,24 @@ async function register(action, v, p, argv, rules) {
     worker_start: identity(process.pid),
     ...extra,
   };
-  const noticeWarning = await checkNoticeAccess(task);
   const root = home();
-  const startedId = await startWorker(root, task, v['after-success']);
+  const { id: startedId, inline } = await startWorker(root, task, v['after-success']);
+  if (inline) {
+    const dir = folder(id, root);
+    const result = read(path.join(dir, 'task.json'));
+    const lines = tail(dir);
+    if (lines.length) console.log(lines.join('\n'));
+    const code = result.code ?? 1;
+    console.error('[BackSoon ' + id + ' done] ' + msg(result.status) + msg('noticeExit', { code }));
+    process.exitCode = code < 0 ? 128 - code : code;
+    return;
+  }
   console.log(startedId);
   if (startedId !== id) {
     console.error(msg('followUpExists', { id: startedId }));
     return startedId;
   }
+  const noticeWarning = await checkNoticeAccess(task);
   if (noticeWarning) console.error(msg(noticeWarning, { id, cli: task.codex }));
   const desktop = process.env.CODEX_APP_TOOLS_PIPE_PATH;
   try {
@@ -287,9 +298,7 @@ async function register(action, v, p, argv, rules) {
     return startedId;
   }
   if (noticeWarning !== 'noticePermission' && desktop && ['resume', 'steer'].includes(notify) && destination === process.env.CODEX_THREAD_ID)
-    console.error(
-      msg('handoff'),
-    );
+    console.error(msg('handoff'));
   return startedId;
 }
 // A sample task to see the panel and the chat notice, started here or by the

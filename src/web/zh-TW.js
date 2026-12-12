@@ -8,7 +8,7 @@ export default {
   "noticePermission": "工作 {id} 已啟動。目前沒有權限連線至 Codex，請用 backsoon show {id} 查看結果。如果完成通知未能送出，可在取得連線權限後執行 backsoon retry-notice {id}。",
   "noRetryNotice": "沒有可確認尚未送出的完成通知。",
   "retryNotice": "補送通知",
-  "helpStart": "start [選項] -- 指令 [引數…]",
+  "helpStart": "start [--auto] [選項] -- 指令 [引數…]",
   "helpAttach": "attach PID [選項]",
   "helpShow": "show 任務編號",
   "helpLogs": "logs 任務編號",

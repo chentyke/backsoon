@@ -192,15 +192,17 @@ export async function retryNotice(dir, task) {
 }
 
 export class Notifications {
-  constructor(dir, task) {
+  constructor(dir, task, onNotice) {
     this.file = path.join(dir, 'notice.json');
     this.task = task;
+    this.onNotice = onNotice;
     this.pending = [];
     this.issues = 0;
     this.chain = Promise.resolve();
     this.count = 0;
   }
   match(line) {
+    this.onNotice?.();
     this.count++;
     this.pending.push(line.slice(0, 500));
     if (this.pending.length > 4) this.pending.shift();
@@ -228,6 +230,7 @@ export class Notifications {
     });
   }
   send(content, finished = false) {
+    this.onNotice?.();
     this.flush();
     this.enqueue(content, finished);
     return this.chain;
