@@ -27,6 +27,7 @@ import { registerRoot, launch, serve } from './dashboard.js';
 import { guideAvailable, openSetupGuide, printDesktopLink } from './onboarding.js';
 import { chatLabel } from './chat.js';
 import { checkNoticeAccess, retryNotice } from './notify.js';
+import { prepareOriginReceiver } from './receiver.js';
 import { codexCommand, inCodexSandbox } from './codex.js';
 import { scriptPath } from './progress.js';
 import { batchCommands } from './batch.js';
@@ -155,12 +156,13 @@ function positive(value, label) {
 async function startWorker(root, task, parentId) {
   const dir = path.join(root, task.id);
   async function start(reservation) {
+    const receiverReady = await prepareOriginReceiver(task);
     fs.mkdirSync(dir, { mode: 0o700 });
     save(path.join(dir, 'task.json'), task);
     // Reserve before spawning: losing the CLI after launch must never run the installation twice.
     if (reservation) save(reservation, { id: task.id });
     const result = await detached(['_run', dir]);
-    return { id: task.id, inline: result === 'inline' };
+    return { id: task.id, inline: result === 'inline', receiverReady };
   }
   if (parentId === undefined) return start();
   const parent = folder(parentId, root);
@@ -270,7 +272,7 @@ async function register(action, v, p, argv, rules) {
     ...extra,
   };
   const root = home();
-  const { id: startedId, inline } = await startWorker(root, task, v['after-success']);
+  const { id: startedId, inline, receiverReady } = await startWorker(root, task, v['after-success']);
   if (inline) {
     const dir = folder(id, root);
     const result = read(path.join(dir, 'task.json'));
@@ -287,7 +289,7 @@ async function register(action, v, p, argv, rules) {
     console.error(msg('followUpExists', { id: startedId }));
     return startedId;
   }
-  const noticeWarning = await checkNoticeAccess(task);
+  const noticeWarning = receiverReady ? null : await checkNoticeAccess(task);
   if (noticeWarning) console.error(msg(noticeWarning, { id, cli: task.codex }));
   const desktop = process.env.CODEX_APP_TOOLS_PIPE_PATH;
   try {
