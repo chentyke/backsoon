@@ -9,21 +9,30 @@
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" type="module"></script>
 </head>
-<body>
+<body class="panel-page">
   <header><div class="bar">
     <a class="brand" href="https://backsoon.dev" target="_blank" rel="noopener"><picture>
       <source media="(prefers-color-scheme: dark)" srcset="/brand/logo-dark.svg">
       <img src="/brand/logo.svg" width="122" height="26" alt="BackSoon">
     </picture></a>
+    <span id="version"></span>
+    <button id="update" type="button" aria-label="Update" hidden>
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="10" cy="10" r="8"/>
+        <path d="M10 14V6m-3.5 3.5L10 6l3.5 3.5"/>
+      </svg>
+    </button>
     <div class="picker">
       <button class="picker-button" type="button" id="language" aria-haspopup="listbox" aria-expanded="false" aria-controls="language-menu">
         <span class="sr-only" data-msg="language">Language</span>
+        <svg class="globe" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="3.5" ry="8"/><path d="M2 10h16"/></svg>
         <span class="picker-value">English</span>
         <svg class="picker-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
       </button>
       <div class="picker-menu" id="language-menu" role="listbox" tabindex="-1" aria-label="Language" data-label="language" hidden><span class="picker-hilite" aria-hidden="true"></span></div>
     </div>
     <span id="connection" role="status" data-msg="connecting">Connecting</span>
+    <span id="update-error" role="alert" hidden data-msg="updateFailed">Update failed. Check your connection and write access, then try again.</span>
   </div></header>
   <main>
     <h1 data-msg="heading">Background tasks</h1>

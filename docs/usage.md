@@ -44,6 +44,10 @@ After a successful BackSoon build, run `backsoon start --after-success BUILD_ID 
 
 `backsoon panel` prints a local URL. In Codex desktop the skill opens the panel beside the originating chat. Pass `--no-panel` at startup to skip this. Use `panel --chat CHAT_ID`, `panel --task TASK_ID` or `panel --all` for a specific view. The panel listens on loopback and uses port 47174 by default. Set `BACKSOON_PORT` before starting the service to choose another port. Closing the page leaves tasks running.
 
+The version appears next to the BackSoon logo. The panel checks npm for a newer stable release when it opens and once an hour while open. Select the up arrow beside the version to install it and reload the same view. Running tasks continue. This works with a writable global npm installation or the standalone copy at `~/.local/share/backsoon/source` linked from `~/.local/bin/backsoon`. A source checkout only shows its version.
+
+Panel updates and global npm installs with install scripts enabled refresh the BackSoon section of `AGENTS.md` if you previously enabled it. Keep personal instructions outside the two BackSoon markers. If you disabled npm scripts, run `backsoon setup --no-open` after upgrading. A missing or duplicated marker needs to be corrected before the section can be refreshed.
+
 The list groups tasks into **Running** and **Finished** and shows each task once. Every row says what its task is doing: a bar and percentage when progress is measured, a moving bar when it is not, one dot per check for `gh` check runs, amber when the task waits or needs input, and the finish time once it ends.
 
 Select a row and its window grows out of it, with the full command and a copy button, live output and details. In a narrow side panel the window rises from the bottom instead. Close it with Escape, the close button or a click outside, and it folds back into the row. The last check time shows when the worker observed the command. The last progress time changes when a reading changes. Animation is skipped when the system asks for reduced motion.

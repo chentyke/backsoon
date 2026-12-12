@@ -64,7 +64,7 @@ function tasks(chat) {
   return result.sort((a, b) => b.started - a.started);
 }
 export const panelModules = [
-  'app', 'onboarding', 'celebrate', 'glyphs', 'i18n', 'language', 'motion', 'task-list', 'task-view', 'task-window', 'window-motion',
+  'app', 'onboarding', 'celebrate', 'glyphs', 'i18n', 'language', 'motion', 'task-list', 'task-view', 'task-window', 'window-motion', 'version',
   ...Object.keys(catalogs),
 ];
 const assets = new Map([
