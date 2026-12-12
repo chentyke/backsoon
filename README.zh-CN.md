@@ -2,7 +2,7 @@
 
 <p align="center"><a href="https://backsoon.dev">backsoon.dev</a> / <a href="README.md">English</a> / <a href="README.zh-CN.md">简体中文</a> / <a href="README.zh-TW.md">繁體中文</a> / <a href="README.ja.md">日本語</a> / <a href="README.ko.md">한국어</a></p>
 
-BackSoon 让 Codex 把耗时命令交出去，而不是守在旁边等。Codex 启动命令后就结束本轮，不再反复轮询消耗 token，冗长的日志也不会挤进宝贵的上下文。命令结束后，一条简短的结果回到发起它的聊天；期间本机面板随时显示每个任务的状态。
+BackSoon 在后台运行耗时命令。Codex 可以继续做其他工作，只剩等待时才结束这一轮回复。命令完成后，简短的结果会回到原来的聊天。进度和日志随时能在本机面板查看，等待期间不用反复询问进度。
 
 ## 安装
 

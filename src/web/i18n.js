@@ -34,6 +34,7 @@ export function translator(locale) {
 // flags and tool names stay literal in every translation.
 export function rulesLines(locale) {
   const t = translator(locale);
-  return ['<!-- BackSoon: start -->', '## BackSoon', '', t('agentsRuleStart'), t('agentsRuleDesktop'), t('agentsRuleFollowUp'),
+  return ['<!-- BackSoon: start -->', '## BackSoon', '', t('agentsRuleStart'), t('agentsRuleModes'),
+    t('agentsRuleProgress'), t('agentsRuleDesktop'), t('agentsRuleFollowUp'),
     '<!-- BackSoon: end -->'];
 }

@@ -260,6 +260,7 @@ test('setup guide shows partial, unavailable and confirmed access and supports f
     await page.getByRole('tab', { name: catalogs['zh-TW'].guideTabDesktop }).click();
     await expect(page.locator('#how-desktop')).toContainText(catalogs['zh-TW'].guideAppHooks);
     await expect(page.locator('#preview')).toContainText(catalogs['zh-TW'].agentsRuleStart);
+    await expect(page.locator('#preview')).toContainText(catalogs['zh-TW'].agentsRuleProgress);
     await chooseLanguage(page, 'en');
     await expect(page.locator('#overall')).toHaveText(catalogs.en.guideStateUnknown);
     status.trusted = 4;
