@@ -496,8 +496,7 @@ button.card:active { transform: scale(.985); }
 /* task window */
 .window { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
 .scrim { position: absolute; inset: 0; background: rgb(0 0 0 / .3); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
-.surface { position: absolute; display: none; border-radius: 28px; background: var(--surface); box-shadow: var(--card-shadow); pointer-events: none; overflow: hidden; }
-.shade { position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--sheet-shadow); }
+.surface { position: absolute; display: none; border-radius: 28px; background: var(--surface); pointer-events: none; overflow: hidden; }
 .window[data-phase=morph] .surface { display: block; }
 .sheet { position: relative; display: flex; flex-direction: column; width: min(560px, calc(100% - 32px)); max-height: min(86dvh, 720px); border-radius: 28px; background: var(--surface); box-shadow: var(--sheet-shadow); overflow: hidden; font-size: 14px; line-height: 1.45; transition: --p var(--bar-dur) var(--bar-ease); }
 .window[data-phase=morph] .sheet { background: transparent; box-shadow: none; }

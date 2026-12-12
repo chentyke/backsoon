@@ -3,14 +3,16 @@ import { CLOSE, EASE_OUT, OPEN, RISE, still } from './motion.js';
 export function bindWindowMotion(dialog, onClose) {
   const sheet = dialog.querySelector('.sheet');
   const surface = dialog.querySelector('.surface');
-  const shade = surface.querySelector('.shade');
   const scrim = dialog.querySelector('.scrim');
 
   let motions = [], closing = false;
   let origin = null;
   const ROW_RADIUS = 16;
   const box = el => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-  const frame = (r, radius) => ({ left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: radius + 'px' });
+  // The surface clips the row copy, so its outer shadow belongs on the surface itself.
+  const frame = (r, radius, boxShadow) => ({
+    left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: radius + 'px', boxShadow,
+  });
   const clip = (r, to, radius) => 'inset(' + (r.y - to.y) + 'px ' + (to.x + to.w - r.x - r.w) + 'px ' +
     (to.y + to.h - r.y - r.h) + 'px ' + (r.x - to.x) + 'px round ' + radius + 'px)';
   const sheetRadius = () => parseFloat(getComputedStyle(sheet).borderTopLeftRadius) || 28;
@@ -58,10 +60,9 @@ export function bindWindowMotion(dialog, onClose) {
     dialog.dataset.phase = 'morph';
     const ghost = ghostOf(row);
     settle([
-      surface.animate([frame(from, ROW_RADIUS), frame(to, radius)], { ...OPEN, fill: 'both' }),
+      surface.animate([frame(from, ROW_RADIUS, getComputedStyle(row).boxShadow), frame(to, radius, 'var(--sheet-shadow)')], { ...OPEN, fill: 'both' }),
       sheet.animate([{ clipPath: clip(from, to, ROW_RADIUS) }, { clipPath: 'inset(0px 0px 0px 0px round ' + radius + 'px)' }], { ...OPEN, fill: 'both' }),
       ghost.animate([{ opacity: 1, filter: 'blur(0px)' }, { opacity: 0, filter: 'blur(3px)' }], { duration: 200, easing: 'ease-out', fill: 'both' }),
-      shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: OPEN.duration * .7, easing: 'ease-out', fill: 'both' }),
       scrim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: OPEN.duration * .7, easing: 'ease-out', fill: 'both' }),
       ...rise,
     ], () => { stopMotions(); delete dialog.dataset.phase; ghost.remove(); });
@@ -90,9 +91,12 @@ export function bindWindowMotion(dialog, onClose) {
     // pick up from wherever an unfinished opening left things
     const morphing = dialog.dataset.phase === 'morph';
     const css = getComputedStyle(surface), sheetCss = getComputedStyle(sheet);
-    const current = morphing ? { left: css.left, top: css.top, width: css.width, height: css.height, borderRadius: css.borderTopLeftRadius } : frame(to, radius);
+    const current = morphing ? {
+      left: css.left, top: css.top, width: css.width, height: css.height,
+      borderRadius: css.borderTopLeftRadius, boxShadow: css.boxShadow,
+    } : frame(to, radius, sheetCss.boxShadow);
     const currentClip = morphing ? sheetCss.clipPath : 'inset(0px 0px 0px 0px round ' + radius + 'px)';
-    const opacity = { sheet: +sheetCss.opacity, scrim: +getComputedStyle(scrim).opacity, shade: morphing ? +getComputedStyle(shade).opacity : 1 };
+    const opacity = { sheet: +sheetCss.opacity, scrim: +getComputedStyle(scrim).opacity };
     stopMotions();
     const target = row && box(row);
     if (!target || !onScreen(target)) {
@@ -103,11 +107,10 @@ export function bindWindowMotion(dialog, onClose) {
     dialog.dataset.phase = 'morph';
     const ghost = ghostOf(row);
     settle([
-      surface.animate([current, frame(target, ROW_RADIUS)], { ...CLOSE, fill: 'both' }),
+      surface.animate([current, frame(target, ROW_RADIUS, getComputedStyle(row).boxShadow)], { ...CLOSE, fill: 'both' }),
       sheet.animate([{ clipPath: currentClip }, { clipPath: clip(target, to, ROW_RADIUS) }], { ...CLOSE, fill: 'both' }),
       sheet.animate([{ opacity: opacity.sheet }, { opacity: 0 }], { duration: 150, easing: 'ease-in', fill: 'both' }),
       ghost.animate([{ opacity: 0, filter: 'blur(2px)' }, { opacity: 1, filter: 'blur(0px)' }], { duration: 200, delay: CLOSE.duration * .3, easing: 'ease-out', fill: 'both' }),
-      shade.animate([{ opacity: opacity.shade }, { opacity: 0 }], { duration: CLOSE.duration * .8, easing: 'ease-out', fill: 'both' }),
       scrim.animate([{ opacity: opacity.scrim }, { opacity: 0 }], { duration: CLOSE.duration * .85, easing: 'ease-out', fill: 'both' }),
     ], finishClose);
   }
