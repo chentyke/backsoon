@@ -2,6 +2,7 @@ import { bindLanguage, format, msg } from './language.js';
 import { renderList } from './task-list.js';
 import { renderWindow } from './task-window.js';
 import { bindWindowMotion } from './window-motion.js';
+import { bindVersion } from './version.js';
 
 const dialog = document.querySelector('#task-window');
 const connection = document.querySelector('#connection');
@@ -76,7 +77,9 @@ async function refresh() {
   }
 }
 
+const renderVersion = bindVersion();
 bindLanguage(() => {
+  renderVersion();
   render();
   if (selected) loadLogs(selected);
 });

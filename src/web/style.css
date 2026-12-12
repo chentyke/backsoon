@@ -66,6 +66,15 @@ header { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, va
 .brand:hover { opacity: .72; }
 .brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
 .brand img { display: block; }
+#version { color: color-mix(in srgb, var(--ink) 32%, var(--muted)); font-size: 12px; font-variant-numeric: tabular-nums; }
+#update { display: grid; place-items: center; width: 28px; height: 28px; margin-inline-start: -5px; color: var(--blue); border: 0; padding: 0; border-radius: 50%; background: none; }
+#update svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+#update:hover { background: color-mix(in srgb, var(--blue) 10%, transparent); }
+#update:disabled { cursor: progress; }
+#update:disabled path { display: none; }
+#update:disabled svg { stroke-dasharray: 34 17; animation: spin 1s linear infinite; }
+#update-error { flex-basis: 100%; font-size: 12px; color: var(--ink); padding-bottom: 8px; }
+.globe { display: none; width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.4; fill: none; }
 .picker { position: relative; margin-inline-start: auto; display: inline-flex; }
 .picker-button { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 9px 0 12px; border: 0; border-radius: 99px; background: var(--surface); box-shadow: var(--card-shadow); font-size: 12px; font-weight: 550; white-space: nowrap; overflow: hidden; transition: box-shadow .2s; }
 .picker-button:hover, .picker[data-open] .picker-button { box-shadow: var(--card-shadow-hover); }
@@ -276,12 +285,19 @@ dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 @keyframes beacon { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 0%, transparent); } 30% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 22%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }
 
 @media (max-width: 560px) {
+  .panel-page #connection { overflow: hidden; width: 15px; padding-inline: 4px; box-shadow: none; background: none; }
+  .panel-page #connection::before { flex: none; }
   dialog[open] { place-items: end center; }
   .sheet { width: calc(100% - 16px); max-height: calc(100dvh - 48px); margin-bottom: 8px; border-radius: 30px; }
   .dialog-head { padding: 16px 16px 12px; gap: 12px; }
   .dialog-body { padding: 0 12px 12px; }
 }
 @media (max-width: 420px) {
+  .panel-page .bar { gap: 6px; }
+  .panel-page .brand img { width: 98px; height: auto; }
+  .panel-page .picker-button { width: 30px; justify-content: center; padding: 0; }
+  .panel-page :is(.picker-value, .picker-chevron) { display: none; }
+  .globe { display: block; }
   .summary { gap: 10px; padding-inline: 12px; }
   .measurement { width: 84px; gap: 8px; }
   .pips { gap: 3px; }

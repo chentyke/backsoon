@@ -50,6 +50,10 @@ backsoon start --batch --name "项目检查" -- npm run lint ::: npm run test:un
 
 命令报错后，如果单独检查已确认原任务目标完成，可以运行 `backsoon resolve 任务编号 --reason "检查方法及结果"`。面板会显示“已确认完成”和这条说明，详情保留原命令的失败状态与退出码。
 
+BackSoon 标志右侧显示当前版本。打开面板时会检查 npm 上的最新正式版，之后每小时检查一次。有新版时点版本号旁的向上箭头，安装完成后面板会在原网址刷新，运行中的任务继续执行。支持有写入权限的 npm 全局安装，以及从 `~/.local/bin/backsoon` 链接到 `~/.local/share/backsoon/source` 的独立安装。从源码运行时只显示版本号。
+
+如果你之前启用了全局规则，面板更新和允许执行安装脚本的 npm 全局安装都会刷新 `AGENTS.md` 里的 BackSoon 段落。个人规则请写在这对标记之外。如果禁用了 npm 安装脚本，升级后运行 `backsoon setup --no-open`。标记不完整或重复时，先修正标记再更新。
+
 同一用户共用本机面板，默认端口是 47174。聊天侧栏打开 `/chats/<聊天编号>`，单项任务的详情在 `/tasks/<任务编号>`，总览在 `/`。分别可用 `backsoon panel --chat 编号`、`backsoon panel --task 编号`、`backsoon panel --all` 取得网址。启动任务或在项目中运行 `panel` 时会登记该任务目录；面板直接读取原有记录。通知关闭或发往其他聊天时，任务仍归发起它的聊天。端口已被其他程序占用时，可在启动服务前用 `BACKSOON_PORT` 选择其他固定端口。
 
 默认向 `CODEX_THREAD_ID` 指定的聊天发送通知。终端中可用 `--thread <聊天编号>`，或用 `--no-notify` 只记录到面板。使用指定的 Codex App Server 时，可设置 `--remote <地址>` 或 `BACKSOON_REMOTE`。命令由原样传入的参数启动，需要管道时可显式使用 `sh -c '...'`。

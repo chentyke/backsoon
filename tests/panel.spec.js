@@ -427,3 +427,59 @@ test('a queued notification shows the resume warning only inside task details', 
   await expect(warning).toBeVisible();
   await expect(dialog.locator('.dialog-head .status')).toHaveText(catalogs.en.succeeded);
 });
+
+test('the installed version stays visible offline and no update appears for a checkout', async ({ page }) => {
+  await page.goto(new URL('/', url).href);
+  const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(entry), 'package.json')));
+  await expect(page.locator('#version')).toHaveText('v' + pkg.version);
+  await expect(page.locator('#update')).toBeHidden();
+  await page.route('**/api/update', route => route.abort());
+  await page.reload();
+  await expect(page.locator('#version')).toHaveText('v' + pkg.version);
+  await expect(page.locator('#update')).toBeHidden();
+  await expect(page.locator('#connection')).toHaveClass('online');
+});
+
+test('an available update can be retried and reloads the same narrow panel in the chosen language', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 620 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let current = '0.2.4+async.2', clicks = 0, release;
+  const pause = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/version', route => route.fulfill({json:{ version:current, token:'panel-token' }}));
+  await page.route('**/api/update', async route => {
+    const request = route.request();
+    if (request.method() === 'GET')
+      return route.fulfill({json:{ latest:current === '0.2.5' ? null : '0.2.5' }});
+    expect(request.headers()['x-backsoon-token']).toBe('panel-token');
+    expect(request.postDataJSON()).toEqual({latest:'0.2.5'});
+    if (++clicks === 1) {
+      await pause;
+      return route.fulfill({status:409, json:{error:'updateFailed'}});
+    }
+    current = '0.2.5';
+    return route.fulfill({json:{version:current}});
+  });
+  const base = new URL('/chats/origin', url).href;
+  await page.goto(base);
+  const button = page.locator('#update');
+  for (const locale of ['ja', 'ko', 'zh-TW', 'en', 'zh-CN']) {
+    await chooseLanguage(page, locale);
+    await expect(button).toHaveText('');
+    await expect(button.locator('svg')).toBeVisible();
+    await expect(button).toHaveAccessibleName(catalogs[locale].updateTo.replace('{version}', '0.2.5'));
+    await expect(page.locator('#version')).toHaveText('v0.2.4+async.2');
+    expect(await page.locator('.bar').evaluate(bar => bar.scrollWidth <= bar.clientWidth && bar.clientHeight === 56)).toBe(true);
+  }
+  await button.click();
+  await expect(button).toBeDisabled();
+  await expect(button).toHaveAccessibleName('更新中…');
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  release();
+  await expect(page.getByRole('alert')).toHaveText(catalogs['zh-CN'].updateFailed);
+  await button.click();
+  await expect(page.locator('#version')).toHaveText('v0.2.5');
+  await expect(page.locator('#update')).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN');
+  expect(page.url()).toBe(base);
+  expect(clicks).toBe(2);
+});
