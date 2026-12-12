@@ -35,7 +35,7 @@ function readInstructions(file) {
 }
 
 function markers(content) {
-  const marks = [...content.matchAll(/^<!-- BackSoon: (start|end) -->(?=\r?$)/gm)];
+  const marks = [...content.matchAll(/^[ \t]*<!-- BackSoon: (start|end) -->[ \t]*(?=\r?$)/gm)];
   if (marks.length && (marks.length !== 2 || marks[0][1] !== 'start' || marks[1][1] !== 'end'))
     throw Error(msg('setupMarkers'));
   return marks;
@@ -43,7 +43,7 @@ function markers(content) {
 
 function updatedInstructions(content, locale) {
   const marks = markers(content);
-  const newline = content.includes('\r\n') ? '\r\n' : '\n';
+  const newline = (marks.length ? content.slice(marks[0].index) : content).match(/\r?\n/)?.[0] ?? '\n';
   const block = rulesLines(locale).join(newline);
   if (!marks.length) {
     const gap = !content || content.endsWith(newline + newline) ? '' : content.endsWith(newline) ? newline : newline + newline;
@@ -84,23 +84,27 @@ export function shortPath(file) {
   return file.startsWith(home + path.sep) ? '~' + file.slice(home.length) : file;
 }
 
-// enabled: true adds or refreshes the block, false removes it, and undefined
-// refreshes it only where the user added it before. Returns whether the
-// block is present afterwards.
-// The language of a current block, if the file holds one.
-function rulesLocale(content) {
-  const newline = content.includes('\r\n') ? '\r\n' : '\n';
-  return Object.keys(catalogs).find(locale => content.includes(rulesLines(locale).join(newline)));
+// Match only the managed section. The surrounding file and the terminal can
+// both be in a different language. Earlier releases did not record a locale.
+function rulesLocale(block) {
+  const current = Object.keys(catalogs).find(locale => block.includes(catalogs[locale].agentsRuleStart));
+  if (current) return current;
+  if (/\p{Script=Hiragana}/u.test(block)) return 'ja';
+  if (/\p{Script=Hangul}/u.test(block)) return 'ko';
+  if (/執行|指令/.test(block)) return 'zh-TW';
+  if (/运行|命令/.test(block)) return 'zh-CN';
+  if (/BackSoon skill/i.test(block)) return 'en';
 }
 
 function applyRules(codexHome, enabled, locale) {
   const file = rulesPath(codexHome);
   const target = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.realpathSync(file) : file;
   const original = readInstructions(target);
-  const present = markers(original).length > 0;
-  const keep = enabled ?? present;
+  const [start, end] = markers(original);
+  const keep = enabled ?? Boolean(start);
   // A refresh keeps the language the user chose; an explicit add uses the one given.
-  const language = enabled === undefined ? rulesLocale(original) ?? locale : locale;
+  const language = enabled === undefined && start
+    ? rulesLocale(original.slice(start.index, end.index)) ?? locale : locale;
   const updated = keep ? updatedInstructions(original, language) : removedInstructions(original);
   if (updated !== original) writeAtomically(target, updated);
   return { present: keep, changed: updated !== original };
@@ -109,6 +113,10 @@ function applyRules(codexHome, enabled, locale) {
 export async function setRules(enabled, codexHome = defaultCodexHome(), locale = terminalLocale) {
   fs.mkdirSync(codexHome, { recursive: true, mode: 0o700 });
   return withFileLock(path.join(codexHome, '.backsoon-setup.lock'), () => applyRules(codexHome, enabled, locale));
+}
+
+export async function refreshRules(codexHome = defaultCodexHome()) {
+  if (markers(readInstructions(rulesPath(codexHome))).length) await setRules(undefined, codexHome);
 }
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
@@ -162,5 +170,5 @@ export async function setup({ skillOnly = false, rules, locale = terminalLocale,
 }
 
 export function rulesInstalled(codexHome) {
-  return Boolean(rulesLocale(readInstructions(path.join(codexHome, 'AGENTS.md'))));
+  return markers(readInstructions(rulesPath(codexHome))).length > 0;
 }
