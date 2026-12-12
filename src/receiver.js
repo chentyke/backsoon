@@ -74,6 +74,17 @@ export async function recordCompletion(chat, id, turnId) {
   });
 }
 
+// Queues that don't return a turn ID can deliver several notices in one message.
+export function hasCompletion(item, id) {
+  return item.type === 'userMessage' && item.content?.some(part => {
+    if (part.type !== 'text' || !/^\[BackSoon [a-f0-9]{12} done\] /.test(part.text)) return false;
+    for (const match of part.text.matchAll(/^\[BackSoon ([a-f0-9]{12}) done\] /gm)) {
+      if (id === '*' || match[1] === id) return true;
+    }
+    return false;
+  });
+}
+
 // Only identifiers and process results enter hook context. Names, commands and
 // subprocess output are user-controlled and stay in the task record.
 function summary(ticket) {

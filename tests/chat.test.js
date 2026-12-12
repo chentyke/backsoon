@@ -62,6 +62,16 @@ test('an interrupted snapshot and commentary cannot satisfy final reply conditio
   turns.push(turn('three', reply('结果\n完成')), turn('four', reply('其他')));
   assert.equal((await marker.check(call))[1], '结果\n完成');
 });
+
+test('a queued message can carry multiple completion markers but progress is not a completion', async () => {
+  const call = history([turn('batch', message('[BackSoon aaaa1111bbbb done] succeeded\n[BackSoon abc123abc123 done] failed'),
+    reply('both checked'))]);
+  for (const id of ['aaaa1111bbbb', 'abc123abc123']) {
+    assert.equal((await new Watch({chat:'target',after_task:id}).check(call))[1], 'both checked');
+  }
+  const progress = history([turn('progress', message('[BackSoon abc123abc123] working\n[BackSoon abc123abc123 done] log'), reply('running'))]);
+  assert.equal(await new Watch({chat:'target',after_task:'*'}).check(progress), null);
+});
 test('wait-chat reads the local app server and queues one result', async (t) => {
   const h = sandbox(t);
   const file = path.join(h.dir, 'codex');

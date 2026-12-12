@@ -1,17 +1,8 @@
 import { msg } from './locale.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { openAppServer, Rejected } from './rpc.js';
+import { openAppServer, Rejected, turnFinished } from './rpc.js';
+import { completionTurns, hasCompletion } from './receiver.js';
 
-const notice = /^\[BackSoon ([a-f0-9]{12}) done\] /;
-function matches(item, id) {
-  return (
-    item.type === 'userMessage' &&
-    item.content?.some((part) => {
-      const match = part.type === 'text' && notice.exec(part.text);
-      return match && (id === '*' || match[1] === id);
-    })
-  );
-}
 async function* pages(call, method, params) {
   let cursor;
   do {
@@ -20,20 +11,17 @@ async function* pages(call, method, params) {
     cursor = page.nextCursor;
   } while (cursor);
 }
-function finished(turn, newer = false) {
-  if (turn.status === 'interrupted') return newer || turn.completedAt != null || !!turn.error;
-  return ['completed', 'failed'].includes(turn.status);
-}
 export class Watch {
   constructor(config) {
     this.config = config;
     this.first = true;
+    this.unmatched = new Map();
   }
-  async result(call, turn, newer) {
-    if (!finished(turn, newer)) return null;
+  async result(call, turn, newer, confirmed = false) {
+    if (!turnFinished(turn, newer)) return null;
     const { chat, after_task: id, final_line: marker } = this.config;
     let text,
-      matched = !id;
+      matched = !id || confirmed;
     for await (const { item } of pages(call, 'thread/items/list', {
       threadId: chat,
       turnId: turn.id,
@@ -47,22 +35,35 @@ export class Watch {
         (item.phase == null || item.phase === 'final_answer')
       )
         text = item.text.trim();
-      if (id && matches(item, id)) matched = true;
+      if (!matched && hasCompletion(item, id)) matched = true;
       if (matched && text !== undefined) break;
     }
-    if (!matched || (marker && turn.status === 'completed' && text?.split(/\r?\n/).at(-1) !== marker))
-      return null;
+    if (!matched && id === '*') this.unmatched.set(turn.id, turn);
+    if (!matched || (marker && turn.status === 'completed' && text?.split(/\r?\n/).at(-1) !== marker)) return null;
     return [turn, text || ''];
   }
   async check(call) {
-    const history = this.first && this.config.after_task && this.config.after_task !== '*';
+    const { chat, after_task: id } = this.config;
+    const receipts = id ? completionTurns(chat) : {};
+    const target = receipts[id];
+    const confirmed = new Set(id === '*' ? Object.values(receipts) : []);
+    // The worker can acknowledge a hook just after we saw the completed turn.
+    for (const [key, turn] of this.unmatched) {
+      if (confirmed.has(key)) return this.result(call, turn, true, true);
+    }
+    const history = this.first && id && id !== '*';
     const recent = [];
     for await (const turn of pages(call, 'thread/turns/list', {
-      threadId: this.config.chat,
+      threadId: chat,
       sortDirection: 'desc',
       itemsView: 'notLoaded',
       limit: 16,
     })) {
+      if (target) {
+        if (turn.id === target) return this.result(call, turn, recent.length > 0, true);
+        if (!recent.length) recent.push(turn);
+        continue;
+      }
       if (turn.id === this.anchor) {
         if (!this.anchorFinished) recent.push(turn);
         break;
@@ -76,15 +77,16 @@ export class Watch {
         if (this.first) break;
       }
     }
+    if (target) return null;
     if (!history) {
       for (let i = recent.length - 1; i >= 0; i--) {
-        const result = await this.result(call, recent[i], i > 0);
+        const result = await this.result(call, recent[i], i > 0, confirmed.has(recent[i].id));
         if (result) return result;
       }
     }
     if (recent.length) {
       this.anchor = recent[0].id;
-      this.anchorFinished = finished(recent[0]);
+      this.anchorFinished = turnFinished(recent[0]);
     }
     this.first = false;
     return null;
