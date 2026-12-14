@@ -82,7 +82,9 @@ export async function desktop(t, { direct, answer, event }) {
         await until(() => !alive());
       }
     } finally {
-      fs.rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+      // A last write can race directory removal on macOS. The async remover
+      // rescans on ENOTEMPTY and still rejects if the directory stays busy.
+      await fs.promises.rm(home, { recursive: true, force: true, maxRetries: 6 });
     }
   });
   fs.mkdirSync(cwd);
