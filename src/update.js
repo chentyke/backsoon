@@ -50,7 +50,7 @@ async function install(latest, kind, stateDir, restart) {
   const options = { cwd: stage, timeout: 15000 };
   try {
     await exec('npm', ['install', '--global', '--prefix', stage, '--registry', registry,
-      '--no-fund', '--no-audit', '--ignore-scripts', '--engine-strict', 'backsoon@' + latest],
+      '--prefer-online', '--no-fund', '--no-audit', '--ignore-scripts', '--engine-strict', 'backsoon@' + latest],
       { ...options, timeout: 120000 });
     const { stdout } = await exec(process.execPath, [path.join(next, 'backsoon'), '--version'], options);
     if (stdout.trim() !== latest) throw Error('Unexpected version');
