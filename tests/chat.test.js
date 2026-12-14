@@ -119,7 +119,7 @@ test('several chats share one wait and preserve individual titles and input stat
       if (!q.id) return;
       const first = q.params?.threadId?.endsWith('1');
       let result = {};
-      if (q.method === 'thread/read') result = {thread:{name:first ? 'Docs' : 'Build',status:{activeFlags:first ? ['waitingOnUserInput'] : []}}};
+      if (q.method === 'thread/read') result = {thread:{name:first ? 'Docs' : 'Build',status:{activeFlags:first ? ['waitingOnUserInput'] : ['waitingOnApproval']}}};
       if (q.method === 'thread/turns/list') result = {data:[{id:'t',status:fs.existsSync('release') ? 'completed' : 'inProgress'}]};
       if (q.method === 'thread/items/list') result = {data:[{item:{type:'agentMessage',text:'Done'}}]};
       console.log(JSON.stringify({id:q.id,result}));
@@ -134,6 +134,7 @@ test('several chats share one wait and preserve individual titles and input stat
   h.write('release','');
   const state = await h.ended(id);
   assert.equal(state.status, 'succeeded');
+  assert.equal(items.find(i => i.name === 'Build').state, 'needsInput');
   assert.deepEqual(state.activities.map(i => i.state), ['succeeded','succeeded']);
 });
 

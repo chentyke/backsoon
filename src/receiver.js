@@ -334,9 +334,9 @@ export async function offerNotice(task, { timeout = 60_000, kind = 'done', signa
         if (process.env.CODEX_APP_TOOLS_PIPE_PATH && owner?.turn === expectedTurn && owner.started &&
             identity(owner.pid) === owner.started && await latestOpenTurn(task) === expectedTurn) {
           if (waiting && tryDirect) {
-            const [state,detail,turnId] = await tryDirect(summary(event), reserve);
-            if (state !== 'fallback') {
-              direct = {state,detail,turnId};
+            const outcome = await tryDirect(summary(event), reserve);
+            if (outcome.state !== 'fallback') {
+              direct = outcome;
               return wake();
             }
             if (optional(file)?.state !== 'pending') return wake();
@@ -354,7 +354,7 @@ export async function offerNotice(task, { timeout = 60_000, kind = 'done', signa
       const ticket = optional(file);
       fs.rmSync(file, {force:true});
       if (direct) return direct;
-      if (ticket?.state === 'sending') return {state:'fallback'};
+      if (ticket?.state === 'sending') return {state:'unknown'};
       if (ticket?.state === 'pending' || ticket?.state === 'released')
         return { state: signal?.aborted ? 'superseded' : 'fallback' };
       return ticket?.state === 'received' ? { state: 'received', turnId: ticket.turnId } : { state: 'unknown' };

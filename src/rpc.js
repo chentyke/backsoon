@@ -13,6 +13,7 @@ export class Rejected extends Error {
   constructor(error, method) {
     super(String(error.message || msg('rpcRejected')).slice(0, 400));
     this.code = error.code;
+    this.info = error.data?.codexErrorInfo;
     this.method = method;
   }
 }
@@ -30,6 +31,9 @@ export class Rpc {
       this.close(e);
       return;
     }
+    // The server can ask for an approval using an ID we also issued.
+    if (!reply || typeof reply !== 'object' || 'method' in reply ||
+        !('result' in reply || reply.error)) return;
     const entry = this.pending.get(reply.id);
     if (!entry) return;
     if (reply.error) entry.reject(new Rejected(reply.error, entry.method));
