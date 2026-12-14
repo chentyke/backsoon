@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { entry, optional } from '../src/store.js';
+import { entry, identity, optional } from '../src/store.js';
 import { exec, sandbox, until } from './helpers.js';
 import { setup } from '../src/setup.js';
-import { offerNotice } from '../src/receiver.js';
+import { offerNotice, receive, trackWorker } from '../src/receiver.js';
 
 async function desktopTurn(t) {
   const h = sandbox(t);
@@ -32,16 +32,188 @@ async function desktopTurn(t) {
     } else if (process.argv.includes('--help')) console.log('--resume');
     else fs.appendFileSync(process.env.CAPTURE, JSON.stringify(process.argv.slice(2))+'\\n');
   `);
-  function hook(event, id) {
+  function hook(event, id, extra = {}) {
     const r = spawnSync(entry, ['_hook'], {
       cwd: h.dir, env: h.env, encoding: 'utf8',
-      input: JSON.stringify({ session_id: chat, turn_id: id, hook_event_name: event }),
+      input: JSON.stringify({ session_id: chat, turn_id: id, hook_event_name: event, ...extra }),
     });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout && JSON.parse(r.stdout);
   }
   return { h, chat, turn, dir, hook };
 }
+
+const rest = { tool_name:'clocksleep', tool_input:{duration_ms:1_190_000} };
+
+test('a 19m50s native sleep yields to a failure in flight and the next tool gets it once', async t => {
+  const { h, turn, hook, dir } = await desktopTurn(t);
+  hook('UserPromptSubmit', turn);
+  const id = await h.cli('start','--no-panel','--','sh','-c','sleep .35; echo sensitive; exit 7');
+  const pre = hook('PreToolUse', turn, rest);
+  assert.equal(pre.hookSpecificOutput.updatedInput.duration_ms, 1);
+  const result = hook('PostToolUse', turn, rest).hookSpecificOutput.additionalContext;
+  assert.ok(result.includes('[BackSoon ' + id + ' done] failed, exit code 7'));
+  assert.doesNotMatch(result, /sensitive/);
+  assert.equal(hook('Stop', turn), '');
+  await until(() => optional(path.join(dir,'completions.json'))?.[id] === turn);
+  assert.deepEqual(h.calls(), []);
+});
+
+test('a long job hands off instead of blocking input, unrelated sleeps remain unchanged', async t => {
+  const { h, turn, hook, dir } = await desktopTurn(t);
+  hook('UserPromptSubmit', turn);
+  assert.equal(hook('PreToolUse', turn, rest), '');
+  const id = await h.cli('start','--no-panel','--','sh','-c','while [ ! -f released ]; do sleep .05; done');
+  assert.equal(hook('PreToolUse', randomUUID(), rest), '');
+  assert.equal(hook('PreToolUse', turn, {...rest,tool_name:'Bash'}), '');
+  const answer = hook('PreToolUse', turn, rest).hookSpecificOutput;
+  assert.equal(answer.permissionDecision,'deny');
+  assert.ok(answer.permissionDecisionReason.includes(id));
+  assert.match(answer.permissionDecisionReason,/final reply/);
+  h.write('released','');
+  await until(() => optional(path.join(dir,id+'.json'))?.state === 'pending');
+  assert.equal(hook('PreToolUse', turn, rest).hookSpecificOutput.updatedInput.duration_ms,1);
+  assert.match(hook('Stop', turn).reason, new RegExp(id+' done'));
+  await until(() => !fs.existsSync(path.join(dir,id+'.running')));
+  assert.equal(hook('PreToolUse', turn, rest), '');
+  assert.deepEqual(h.calls(), []);
+});
+
+test('a later turn in the same chat avoids a long sleep and receives the failure exactly once', async t => {
+  const { h, turn, hook, dir } = await desktopTurn(t);
+  const next = randomUUID(), other = randomUUID();
+  hook('UserPromptSubmit', turn);
+  const id = await h.cli('start', '--no-panel', '--', 'sh', '-c',
+    'while [ ! -f release ]; do sleep .05; done; exit 1');
+  assert.equal(hook('Stop', turn), '');
+  hook('UserPromptSubmit', next);
+  hook('UserPromptSubmit', next, { session_id: other });
+  assert.equal(hook('PreToolUse', next, { ...rest, session_id: other }), '');
+  assert.equal(hook('PreToolUse', turn, rest), '');
+  const pre = hook('PreToolUse', next, rest);
+  h.write('release', '');
+  const ticket = await until(() => optional(path.join(dir, id + '.json')));
+  assert.equal(ticket.expectedTurn, next);
+  assert.equal(hook('PostToolUse', turn, rest), '');
+  const result = hook('PostToolUse', next, rest).hookSpecificOutput.additionalContext;
+  assert.ok(result.startsWith('[BackSoon ' + id + ' done] failed, exit code 1'));
+  assert.equal(hook('Stop', next), '');
+  await until(() => !fs.existsSync(path.join(dir, id + '.running')));
+  const notice = JSON.parse(await h.cli('show', id)).notice;
+  assert.equal(notice.state, 'received');
+  assert.equal(notice.turnId, next);
+  assert.deepEqual(h.calls(), []);
+  assert.equal(pre.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.ok(pre.hookSpecificOutput.permissionDecisionReason.includes(id));
+});
+
+test('after an interrupt a later turn can still use short timers and hand off a long wait', async t => {
+  const { h, turn, hook, dir } = await desktopTurn(t);
+  const next = randomUUID();
+  hook('UserPromptSubmit', turn);
+  const id = await h.cli('start', '--no-panel', '--', 'sh', '-c', 'while [ ! -f release ]; do sleep .05; done');
+  hook('Interrupt', turn);
+  hook('UserPromptSubmit', next);
+  const short = hook('PreToolUse', next, { ...rest, tool_input: { duration_ms: 750 } });
+  const pre = hook('PreToolUse', next, rest);
+  h.write('release', '');
+  await until(() => optional(path.join(dir, id + '.json')));
+  assert.ok(hook('Stop', next).reason.startsWith('[BackSoon ' + id + ' done] succeeded'));
+  await until(() => !fs.existsSync(path.join(dir, id + '.running')));
+  assert.equal(hook('PreToolUse', next, rest), '');
+  assert.equal(short, '');
+  assert.equal(pre.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.ok(pre.hookSpecificOutput.permissionDecisionReason.includes(id));
+});
+
+test('a reused process ID from an earlier turn cannot block a new sleep', async t => {
+  const { hook, dir, turn } = await desktopTurn(t);
+  hook('UserPromptSubmit', turn);
+  const stale = path.join(dir, '123456789abc.running');
+  fs.writeFileSync(stale, JSON.stringify({ turn: randomUUID(), pid: process.pid, started: 'old' }));
+  assert.equal(hook('PreToolUse', turn, rest), '');
+  assert.equal(fs.existsSync(stale), false);
+});
+
+test('a follow-up without a prompt avoids sleeping but cannot claim a notice for another turn', async t => {
+  const { h, turn, hook, dir } = await desktopTurn(t);
+  const next = randomUUID();
+  hook('UserPromptSubmit', turn);
+  const id = await h.cli('start', '--no-panel', '--', 'sh', '-c', 'while [ ! -f release ]; do sleep .05; done');
+  hook('Stop', turn);
+  assert.equal(hook('PreToolUse', turn, rest), '');
+  const pre = hook('PreToolUse', next, rest);
+  assert.equal(fs.existsSync(path.join(dir, 'turn.json')), false);
+  const receiving = randomUUID();
+  hook('UserPromptSubmit', receiving);
+  h.write('release', '');
+  await until(() => optional(path.join(dir, id + '.json')));
+  assert.equal(hook('PostToolUse', next, rest), '');
+  assert.ok(hook('Stop', receiving).reason.startsWith('[BackSoon ' + id + ' done] succeeded'));
+  assert.equal(pre.hookSpecificOutput?.permissionDecision, 'deny');
+  assert.ok(pre.hookSpecificOutput.permissionDecisionReason.includes(id));
+});
+
+test('a completion during the sleep check cannot restore the full timer in a promptless follow-up', async t => {
+  const { h, chat, turn, hook } = await desktopTurn(t);
+  const old = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = h.dir;
+  t.after(() => { if (old == null) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = old; });
+  hook('UserPromptSubmit', turn);
+  const finish = trackWorker({
+    id: '123456abcdef', notify: 'steer', notify_thread: chat, origin_turn: turn,
+    worker_pid: process.pid, worker_start: identity(process.pid),
+  });
+  hook('Stop', turn);
+  let output;
+  const check = receive({
+    session_id: chat, turn_id: randomUUID(), hook_event_name: 'PreToolUse', ...rest,
+  }, value => { output = value; });
+  finish();
+  await check;
+  assert.equal(output?.hookSpecificOutput.updatedInput.duration_ms, 1);
+});
+
+test('a dropped acknowledgement cannot strand an already received result', async t => {
+  const {h,chat,turn,hook,dir} = await desktopTurn(t);
+  const original = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = h.dir;
+  t.after(() => { if (!original) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = original; });
+  hook('UserPromptSubmit',turn);
+  const id = '123456abcdef', file = path.join(dir,id+'.json');
+  const receipt = offerNotice({id,notify_thread:chat,status:'succeeded',code:0}, {timeout:500});
+  await until(() => optional(file));
+  fs.writeFileSync(file, JSON.stringify({...optional(file),state:'received',turnId:turn}));
+  assert.deepEqual(await receipt,{state:'received',turnId:turn});
+});
+
+test('direct delivery and a simultaneous tool return cannot both take a result', async t => {
+  const {h,chat,turn,hook} = await desktopTurn(t);
+  for (const key of ['CODEX_HOME','CODEX_APP_TOOLS_PIPE_PATH']) {
+    const old = process.env[key];
+    process.env[key] = h.env[key];
+    t.after(() => { if (old == null) delete process.env[key]; else process.env[key] = old; });
+  }
+  hook('UserPromptSubmit',turn);
+  for (const first of ['hook','direct']) {
+    const id = first === 'hook' ? 'abcdef123456' : '123456abcdef';
+    const task = {id,notify_thread:chat,status:'failed',code:7,codex:path.join(h.dir,'codex')};
+    let reserved, hookResult, wrongTurn;
+    const receipt = await offerNotice(task, {timeout:60,tryDirect:async (text,reserve) => {
+      wrongTurn = await reserve(randomUUID());
+      if (first === 'hook') hookResult = hook('PostToolUse',turn);
+      reserved = await reserve(turn);
+      if (first === 'direct') hookResult = hook('PostToolUse',turn);
+      return reserved ? ['steered','',turn] : ['fallback'];
+    }});
+    assert.equal(wrongTurn,false);
+    assert.equal(reserved,first === 'direct');
+    assert.equal(Boolean(hookResult),first === 'hook');
+    assert.equal(receipt.state,first === 'hook' ? 'received' : 'steered');
+    assert.equal(receipt.turnId,turn);
+    assert.equal(hook('PostToolUse',turn),'');
+  }
+});
 
 for (const readEarly of [true, false]) {
   test('Desktop without a daemon ' + (readEarly

@@ -10,14 +10,24 @@ import { read, save, now, identity, entry, tail } from './store.js';
 import { Estimate, pastRange, sample, signalGroup } from './progress.js';
 import { ciQuery, sampleCI, setActivity } from './activity.js';
 import { Notifications } from './notify.js';
+import { trackWorker } from './receiver.js';
 
 const inlineSeconds = 10;
 
 export async function run(dir, ready) {
+  const task = read(path.join(dir, 'task.json'));
+  Object.assign(task, { worker_pid: process.pid, worker_start: identity(process.pid) });
+  const untrack = trackWorker(task);
+  try {
+    return await runTask(dir, task, ready);
+  } finally {
+    untrack?.();
+  }
+}
+
+async function runTask(dir, task, ready) {
   const file = path.join(dir, 'task.json'),
     stopFile = path.join(dir, 'stop');
-  const task = read(file);
-  Object.assign(task, { worker_pid: process.pid, worker_start: identity(process.pid) });
   save(file, task);
   let requested = false;
   const requestStop = () => {

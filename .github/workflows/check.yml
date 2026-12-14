@@ -31,6 +31,11 @@ jobs:
       - run: npm ci
       - name: Test commands, translations and packed installation
         run: npm test
+      - name: Test sleep and completion delivery with a local model
+        if: matrix.os == 'macos-latest' && matrix.node == 24
+        run: |
+          npm install --prefix "$RUNNER_TEMP/backsoon-cli" --ignore-scripts --no-save --no-package-lock --no-audit --no-fund @openai/codex@0.177.4
+          PATH="$RUNNER_TEMP/backsoon-cli/node_modules/.bin:$PATH" node --test tests/integration/wake.test.js
       - name: Install Chromium for the panel tests
         if: matrix.os == 'ubuntu-latest' && matrix.node == 22
         run: npx --no-install playwright install --with-deps chromium

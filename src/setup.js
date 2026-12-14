@@ -4,7 +4,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { locale as terminalLocale, msg } from './locale.js';
 import { catalogs, rulesLines } from './web/i18n.js';
-import { receiverEvents } from './receiver.js';
+import { receiverEvents, sleepMatcher } from './receiver.js';
 import { entry, withFileLock } from './store.js';
 
 function installSkill(userHome) {
@@ -141,7 +141,9 @@ function installReceiver(codexHome) {
       h.type === 'command' && h.statusMessage === statusMessage && h.command?.endsWith(' _hook'));
     if (existing?.command === command) continue;
     if (existing) existing.command = command;
-    else groups.push({hooks:[{type:'command', command, statusMessage}]});
+    else if (event === 'PreToolUse') {
+      groups.push({matcher:sleepMatcher, hooks:[{type:'command', command, statusMessage}]});
+    } else groups.push({hooks:[{type:'command', command, statusMessage}]});
     changed = true;
   }
   if (!changed) return;

@@ -60,6 +60,7 @@ export function sandbox(t) {
       // Option probes are not deliveries. QUEUE_HELP imitates an older CLI.
       "if (process.argv.includes('--help')) { console.log(process.env.QUEUE_HELP ?? '      --resume\\n      --remote <ADDR>'); process.exit(0); }\n" +
       "fs.appendFileSync(process.env.CAPTURE, JSON.stringify(process.argv.slice(2))+'\\n');\n" +
+      "if (process.env.QUEUE_FAIL_ONCE && fs.readFileSync(process.env.CAPTURE,'utf8').trim().split('\\n').length > 1) process.exit(0);\n" +
       "console.error(process.env.QUEUE_REPLY || '');process.exit(Number(process.env.QUEUE_CODE || 0));",
   );
   fs.chmodSync(path.join(dir, 'codex'), 0o700);

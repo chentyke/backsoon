@@ -6,7 +6,8 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { entry } from '../src/store.js';
+import { entry, optional } from '../src/store.js';
+import { spawnSync } from 'node:child_process';
 import { exec, sandbox, until } from './helpers.js';
 
 function desktop(t) {
@@ -44,8 +45,132 @@ function desktop(t) {
   delete h.env.BACKSOON_REMOTE;
   Object.assign(h.env, { CODEX_HOME:profile, CODEX_THREAD_ID:thread, CODEX_APP_TOOLS_PIPE_PATH:'desktop',
     CODEX_APP_RUNTIME_CLI_PATH:bundled, BACKSOON_PICKUP_WAIT:'20' });
-  return { h, thread, profile };
+  const hook = (turn, prompt) => {
+    const result = spawnSync(entry, ['_hook'], {cwd:h.dir,env:h.env,encoding:'utf8',
+      input:JSON.stringify({session_id:thread,turn_id:turn,hook_event_name:'UserPromptSubmit',prompt})});
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout && JSON.parse(result.stdout).hookSpecificOutput.additionalContext;
+  };
+  return { h, thread, profile, hook };
 }
+
+test('after a temporary connection failure the queue accepts the result without rerunning the job', async t => {
+  const {h} = desktop(t);
+  h.env.QUEUE_REPLY = 'Error: failed to connect to local app server';
+  h.env.QUEUE_CODE = '1';
+  h.env.BACKSOON_PICKUP_WAIT = '0';
+  h.env.QUEUE_FAIL_ONCE = '1';
+  const id = await h.cli('start','--no-panel','--','sh','-c','echo once >> runs; exit 1');
+  const file = path.join(h.env.BACKSOON_HOME,id,'notice.json');
+  await until(() => optional(file)?.resumed === false);
+  assert.equal(optional(file).state,'queued');
+  assert.equal(h.calls().length,2);
+  assert.deepEqual(h.calls()[0],h.calls()[1]);
+  assert.equal(fs.readFileSync(path.join(h.dir,'runs'),'utf8'),'once\n');
+});
+
+test('a definitely unsent completion survives the worker and only the original chat can receive it once', async t => {
+  const {h,hook,thread,profile} = desktop(t);
+  h.env.QUEUE_REPLY = 'Error: failed to connect to local app server';
+  h.env.QUEUE_CODE = '1';
+  const id = await h.cli('start','--no-panel','--','sh','-c','echo private-output; exit 9');
+  const file = path.join(h.env.BACKSOON_HOME,id,'notice.json');
+  await until(() => optional(file)?.state === 'failed');
+  assert.equal(h.calls().length,3);
+  const deferred = path.join(profile,'backsoon-receivers',thread,id+'.delivery');
+  assert.equal(optional(deferred).state,'unsent');
+  assert.doesNotMatch(fs.readFileSync(deferred,'utf8'),/private-output/);
+  const turn = randomUUID();
+  assert.match(hook(turn, 'continue'), new RegExp(id+' done\\] failed, exit code 9'));
+  assert.equal(hook(randomUUID(), 'continue'), '');
+  const {notice} = JSON.parse(await h.cli('show',id));
+  assert.equal(notice.state,'received');
+  assert.equal(notice.turnId,turn);
+  await assert.rejects(h.cli('retry-notice',id),/no confirmed unsent/);
+  assert.equal(h.calls().length,3);
+  assert.equal(optional(deferred),null);
+});
+
+test('a late queued prompt confirms the original result after the pickup deadline without a second copy', async t => {
+  const {h,hook} = desktop(t);
+  h.env.BACKSOON_PICKUP_WAIT = '0';
+  const id = await h.cli('start','--no-panel','--','true');
+  const file = path.join(h.env.BACKSOON_HOME,id,'notice.json');
+  await until(() => optional(file)?.resumed === false);
+  assert.equal(hook(randomUUID(),'unrelated prompt'), '');
+  assert.equal(JSON.parse(await h.cli('show',id)).notice.state,'queued');
+  const turn = randomUUID();
+  assert.equal(hook(turn, h.calls()[0].at(-1)), '');
+  assert.equal(JSON.parse(await h.cli('show',id)).notice.turnId,turn);
+  assert.equal(h.calls().length,1);
+});
+
+test('a local disconnect after sending reconciles with the recorded turn without retry or queue', async t => {
+  const {h,profile} = desktop(t);
+  const sockets = path.join(profile,'app-server-control');
+  fs.mkdirSync(sockets);
+  const server = http.createServer(), ws = new WebSocketServer({server});
+  server.listen(path.join(sockets,'app-server-control.sock'));
+  await once(server,'listening');
+  t.after(() => { ws.close(); server.close(); });
+  let sends = 0;
+  ws.on('connection', client => client.on('message', raw => {
+    const q = JSON.parse(raw);
+    if (q.id == null) return;
+    if (q.method === 'turn/start') {
+      sends++;
+      h.write('turns.json', JSON.stringify([{id:'delivered',items:[{type:'userMessage',content:q.params.input}]}]));
+      client.terminate();
+      return;
+    }
+    const result = q.method === 'thread/read' ? {thread:{status:{type:'idle'}}} : {};
+    client.send(JSON.stringify({id:q.id,result}));
+  }));
+  const id = await h.cli('start','--no-panel','--','false');
+  const file = path.join(h.env.BACKSOON_HOME,id,'notice.json');
+  await until(() => optional(file)?.state === 'received');
+  assert.equal(optional(file).turnId,'delivered');
+  assert.equal(sends,1);
+  assert.deepEqual(h.calls(),[]);
+});
+
+test('a reconnected idle service starts only the exact first queued result, never a new message', async t => {
+  const {h,thread,profile} = desktop(t);
+  h.env.BACKSOON_PICKUP_WAIT = '0';
+  const sockets = path.join(profile,'app-server-control');
+  fs.mkdirSync(sockets);
+  const server = http.createServer(), ws = new WebSocketServer({server});
+  server.listen(path.join(sockets,'app-server-control.sock'));
+  await once(server,'listening');
+  t.after(() => { ws.close(); server.close(); });
+  let ahead, count = 0;
+  const starts = [];
+  ws.on('connection', client => client.on('message', raw => {
+    const {id,method,params} = JSON.parse(raw);
+    if (id == null) return;
+    let result = {};
+    if (method === 'thread/read') {
+      result = {thread:{status:{type:h.calls().length > count ? 'idle' : 'notLoaded'}}};
+    } else if (method === 'thread/queue/list') {
+      const text = ahead ? 'previous user input' : h.calls().at(-1).at(-1);
+      result = {data:[{id:'original',input:[{type:'text',text}]}]};
+    } else if (method === 'thread/queue/start') {
+      starts.push(params);
+      result = {turn:{id:'queue-pickup'}};
+    } else assert.equal(method,'initialize');
+    client.send(JSON.stringify({id,result}));
+  }));
+  for (ahead of [true,false]) {
+    count = h.calls().length;
+    const id = await h.cli('start','--no-panel','--','true');
+    const file = path.join(h.env.BACKSOON_HOME,id,'notice.json');
+    await until(() => optional(file)?.resumed === false || optional(file)?.turnId);
+    assert.equal(h.calls().length,count+1);
+    assert.equal(starts.length, ahead ? 0 : 1);
+    assert.equal(optional(file).state, ahead ? 'queued' : 'resumed');
+  }
+  assert.deepEqual(starts,[{threadId:thread,queuedSubmissionId:'original'}]);
+});
 
 test('an idle Desktop chat receives the completion through its queue without a control socket', async t => {
   const {h, thread} = desktop(t);

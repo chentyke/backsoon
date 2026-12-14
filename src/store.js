@@ -12,6 +12,16 @@ import { setTimeout as sleep } from 'node:timers/promises';
 export const entry = fileURLToPath(new URL('../backsoon', import.meta.url));
 export const version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 export const taskId = /^[a-f0-9]{12}$/;
+export function mailbox(chat) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(chat)) return null;
+  return path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'),
+    'backsoon-receivers', chat.toLowerCase());
+}
+
+export function completionTurns(chat) {
+  const dir = mailbox(chat);
+  return dir ? optional(path.join(dir, 'completions.json')) ?? {} : {};
+}
 export const now = () => Date.now() / 1000;
 export function home() {
   const dir = path.resolve(process.env.BACKSOON_HOME || '.backsoon');
@@ -112,6 +122,12 @@ export function status(dir) {
   }
   task.percent = taskPercent(task);
   task.notice = optional(path.join(dir, 'notice.json'));
+  if (task.ended && task.notice?.kind) task.notice = null;
+  // A hook can confirm an offline or queued result after its worker exited.
+  if (task.ended && !task.remote && !task.notice?.turnId && task.notify_thread) {
+    const turnId = completionTurns(task.notify_thread)[task.id];
+    if (turnId) task.notice = { state: 'received', turnId, issues: 0 };
+  }
   // Older records counted a failed resume request as a delivery issue after queueing succeeded.
   // An unconfirmed pickup was briefly recorded as `wake: 'unconfirmed'`.
   if (task.notice?.wake === 'unconfirmed') {

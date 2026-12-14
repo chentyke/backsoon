@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { openAppServer, Rejected } from './rpc.js';
-import { hasCompletion } from './receiver.js';
+import { completionTurns, hasCompletion } from './receiver.js';
 
 // Codex desktop starts queued input for a chat it has open, and BackSoon
 // cannot reach its app server to ask. A resume request would instead hand the
@@ -34,7 +34,8 @@ export async function noticeTurn(command, task, wait = Number(process.env.BACKSO
   try {
     await reader.api.initialize(Date.now() + 10000);
     while (true) {
-      const turnId = await findNoticeTurn(reader.api, task.notify_thread, task.id, Date.now() + 5000);
+      const turnId = completionTurns(task.notify_thread)[task.id] ||
+        await findNoticeTurn(reader.api, task.notify_thread, task.id, Date.now() + 5000);
       if (turnId) return turnId;
       if (Date.now() >= deadline) return null;
       await sleep(Math.min(1000, deadline - Date.now()));

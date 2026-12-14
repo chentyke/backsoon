@@ -1,5 +1,6 @@
 import { msg } from './locale.js';
-import { offerNotice, recordCompletion } from './receiver.js';
+import { offerNotice, recordCompletion, rememberNotice } from './receiver.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { noticeTurn, usesDesktopQueue } from './receipt.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -52,7 +53,7 @@ export async function checkNoticeAccess(task) {
 
 // A completion for an idle chat that the connected service has loaded starts a
 // turn there, so the result is confirmed by the turn ID it returns.
-export async function steer(thread, message, remote = 'unix://', startIdle = false) {
+export async function steer(thread, message, remote = 'unix://', startIdle = false, reserve) {
   let socket,
     sent = false;
   try {
@@ -81,6 +82,7 @@ export async function steer(thread, message, remote = 'unix://', startIdle = fal
     );
     if (data[0]?.status !== 'inProgress') return ['fallback', msg('noTurn')];
     const turn = data[0].id;
+    if (reserve && !await reserve(turn)) return ['fallback', msg('noTurn')];
     sent = true;
     const result = await api.call(
       'turn/steer',
@@ -150,11 +152,40 @@ export async function sendToChat(thread, message, remote = null) {
   const result = await queue({ notify: 'resume', notify_thread: thread, remote }, message);
   return { state: result.state, detail: result.detail || '' };
 }
+
+// A service may have reconnected while we waited for a queue receipt.
+// Only its already-loaded idle chat can consume the existing submission.
+// Never send a copy, load another session or jump over the user's input.
+async function startQueued(threadId, message) {
+  let socket;
+  try {
+    let api;
+    ({ socket, api } = connectRpc('unix://', 1500));
+    await once(socket, 'open');
+    const deadline = Date.now() + 4000;
+    await api.initialize(deadline, {experimentalApi:true});
+    const {thread} = await api.call('thread/read', {threadId}, deadline);
+    if (thread.status.type !== 'idle') return;
+    const {data} = await api.call('thread/queue/list', {threadId, limit:1}, deadline);
+    const first = data[0];
+    if (!first?.id || first.input?.length !== 1 || first.input[0]?.type !== 'text' ||
+        first.input[0].text !== message) return;
+    const {turn} = await api.call('thread/queue/start', {threadId, queuedSubmissionId:first.id}, deadline);
+    return turn?.id;
+  } catch {
+    // A later prompt hook can confirm receipt even if this connection failed.
+  } finally {
+    socket?.terminate();
+  }
+}
+
 async function deliver(file, task, message, issues, options) {
   const finished = options.kind === 'done';
+  const local = finished && !task.remote && ['steer','resume'].includes(task.notify);
   let result;
   if (task.notify === 'steer') {
-    result = await offerNotice(task, options);
+    const tryDirect = local ? (text, reserve) => steer(task.notify_thread, text, 'unix://', false, reserve) : null;
+    result = await offerNotice(task, { ...options, tryDirect });
     if (result.state === 'superseded') return { state: 'superseded', issues };
     if (result.state === 'unknown') result.detail = msg('partialAck');
     if (result.state === 'fallback') {
@@ -164,18 +195,34 @@ async function deliver(file, task, message, issues, options) {
   }
   if (!result || result.state === 'fallback') {
     const reason = result?.detail;
-    result = await queue(usesDesktopQueue(task) ? { ...task, notify: 'queue' } : task, message);
-    if (reason) result.detail = [msg('queueFallback', { reason }), result.detail].filter(Boolean).join('\n');
-    if (finished && !task.remote && task.notify !== 'queue' && result.state === 'queued') {
-      // Show the accepted entry while the chat is checked. It must not be resent.
-      save(file, { ...result, time: now(), issues });
-      const turnId = await noticeTurn(task.codex || codexCommand(), task);
-      result = turnId ? { state: 'resumed', turnId } : { ...result, resumed: false };
+    if (local) await rememberNotice(task, 'watching').catch(() => {});
+    const target = usesDesktopQueue(task) ? { ...task, notify: 'queue' } : task;
+    result = await queue(target, message);
+    // A rejected connection means no message was accepted. Never repeat a
+    // request on a lost acknowledgement or after the queue accepted it.
+    if (local) {
+      for (const delay of [250, 1000]) {
+        if (!result.retryable) break;
+        await sleep(delay);
+        result = await queue(target, message);
+      }
     }
+    if (reason) result.detail = [msg('queueFallback', { reason }), result.detail].filter(Boolean).join('\n');
   }
+  if (local && ['queued','unknown'].includes(result.state)) {
+    const queued = result.state === 'queued';
+    if (!queued) await rememberNotice(task, 'watching').catch(() => {});
+    save(file, { ...result, time: now(), issues: issues + Number(!queued) });
+    let turnId = await noticeTurn(task.codex || codexCommand(), task);
+    if (!turnId && queued && usesDesktopQueue(task)) turnId = await startQueued(task.notify_thread, message);
+    if (turnId) result = {state:queued ? 'resumed' : 'received', turnId};
+    else if (queued) result.resumed = false;
+  }
+  if (local && result.retryable) await rememberNotice(task, 'unsent').catch(() => {});
   const { retryable, ...outcome } = result;
   const issue = ['failed', 'unknown'].includes(result.state) || result.resumed === false;
   const notice = { ...outcome, time: now(), issues: issues + Number(issue) };
+  if (!finished) notice.kind = options.kind;
   if (finished && notice.turnId && !task.remote) {
     try {
       await recordCompletion(task.notify_thread, task.id, notice.turnId);
@@ -196,6 +243,7 @@ export async function retryNotice(dir, task) {
     const notice = optional(file);
     if (!task.ended || notice?.state !== 'failed' || !notice.retryMessage)
       throw Error(msg('noRetryNotice'));
+    if (await rememberNotice(task, 'retry')) throw Error(msg('noRetryNotice'));
     // If this process dies during delivery, another caller must not send a duplicate.
     save(file, { state: 'unknown', detail: msg('partialAck'), time: now(), issues: notice.issues });
     return deliver(file, task, notice.retryMessage, notice.issues, { kind: 'done' });
