@@ -54,9 +54,11 @@ test('panel stages a release, recovers on failure and restarts once at the same 
     const fs = require('node:fs');
     const args = process.argv.slice(2);
     if (args.pop() !== 'backsoon@0.2.5') process.exit(2);
-    fs.appendFileSync(${JSON.stringify(path.join(h.dir,'installs'))}, 'install\\n');
+    fs.appendFileSync(${JSON.stringify(path.join(h.dir,'installs'))}, JSON.stringify(args) + '\\n');
+    // The local archive stands in for the fresh release. Reuse cached dependencies in tests.
+    const localArgs = args.filter(arg => arg !== '--prefer-online');
     const result = require('node:child_process').spawnSync(${JSON.stringify(npm)},
-      [...args, '--prefer-offline', ${JSON.stringify(archive)}], { stdio:'inherit' });
+      [...localArgs, '--prefer-offline', ${JSON.stringify(archive)}], { stdio:'inherit' });
     process.exit(result.status);
   `);
   fs.chmodSync(path.join(h.dir, 'npm'), 0o700);
@@ -94,7 +96,10 @@ test('panel stages a release, recovers on failure and restarts once at the same 
   const before = read(h.panelFile).pid;
   const replies = await Promise.all([post('0.2.5'), post('0.2.5')]);
   for (const reply of replies) assert.deepEqual(await reply.json(), { version:'0.2.5' });
-  assert.equal(fs.readFileSync(path.join(h.dir, 'installs'), 'utf8'), 'install\ninstall\n');
+  const installs = fs.readFileSync(path.join(h.dir, 'installs'), 'utf8').trim().split('\n');
+  assert.equal(installs.length, 2);
+  for (const args of installs)
+    assert.ok(JSON.parse(args).includes('--prefer-online'), 'Revalidate the npm index even when the cached list is still fresh');
   assert.equal(await run('--version'), '0.2.5');
   assert.equal(await run('panel', '--all'), base);
   assert.notEqual(read(h.panelFile).pid, before);
