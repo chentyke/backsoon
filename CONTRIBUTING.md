@@ -34,6 +34,8 @@ Before the first panel test, run `npx --no-install playwright install chromium`.
 
 The command suite runs up to four test files at once. Several files launch their own workers, local services and compilers, so starting all of them together can delay time-sensitive notification checks. CI runs the command and package tests on Ubuntu and macOS with Node.js 22 and 24. Ubuntu also runs the browser tests. To inspect the package file list locally, run `npm pack --dry-run`.
 
+On macOS with Node.js 24, CI also runs `node --test tests/integration/wake.test.js` with the CLI version pinned in `.github/workflows/check.yml` on `PATH`. These tests run the real app server and sleep tool. A local HTTP server supplies scripted model responses. Each test uses a temporary home and chat, so no sign-in or API key is required. A result must reach the model exactly once without another prompt, and the chat queue must be empty afterwards.
+
 ## Prepare the website download
 
 From the repository root, build the archive served at `https://backsoon.dev/backsoon.tgz`.

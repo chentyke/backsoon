@@ -275,14 +275,14 @@ test('setup guide shows partial, unavailable and confirmed access and supports f
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   try {
     const [reply] = await once(child, 'message');
-    const status = { rules: true, trusted: 1, total: 4, file: '~/.codex/AGENTS.md', preview: '<!-- BackSoon: start -->' };
+    const status = { rules: true, trusted: 1, total: 5, file: '~/.codex/AGENTS.md', preview: '<!-- BackSoon: start -->' };
     await page.route('**/api/setup', route => route.fulfill({json:status}));
     await page.goto(reply.value);
     for (const [locale, messages] of Object.entries(catalogs)) {
       await chooseLanguage(page, locale);
       await expect(page).toHaveTitle(messages.guideTitle);
       await expect(page.locator('#rules')).toHaveText(messages.guideAdded);
-      await expect(page.locator('#hooks')).toHaveText(messages.guideCount.replace('{trusted}', '1').replace('{total}', '4'));
+      await expect(page.locator('#hooks')).toHaveText(messages.guideCount.replace('{trusted}', '1').replace('{total}', '5'));
     }
     await chooseLanguage(page, 'en');
     status.trusted = null;
@@ -306,7 +306,7 @@ test('setup guide shows partial, unavailable and confirmed access and supports f
     await expect(page.locator('#preview')).toContainText(catalogs['zh-TW'].agentsRuleProgress);
     await chooseLanguage(page, 'en');
     await expect(page.locator('#overall')).toHaveText(catalogs.en.guideStateUnknown);
-    status.trusted = 4;
+    status.trusted = 5;
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect(page.locator('#hooks')).toHaveText(catalogs.en.guideReady);
     await expect(page.locator('#how')).toBeHidden();
@@ -379,7 +379,7 @@ test('once setup is done the guide offers the sample task, sends it once and can
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'] });
   try {
     const [reply] = await once(child, 'message');
-    const status = { rules: false, trusted: 4, total: 4, file: '~/.codex/AGENTS.md', demo: 'ready' };
+    const status = { rules: false, trusted: 5, total: 5, file: '~/.codex/AGENTS.md', demo: 'ready' };
     const sends = [];
     let failing = true;
     await page.route('**/api/setup', route => route.fulfill({ json: status }));

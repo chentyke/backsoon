@@ -113,7 +113,7 @@ function render() {
     hooks === 'action' ? msg('guideCount', status) : msg('guideUnknown'), animate);
   paintStep($('#step-rules'), rules, rules === 'checking' ? '' : RULES_TEXT[rules] && msg(RULES_TEXT[rules]), animate);
 
-  const total = status?.total ?? 4, trusted = status?.trusted ?? 0;
+  const total = status?.total ?? 5, trusted = status?.trusted ?? 0;
   if (pips.childElementCount !== total)
     pips.replaceChildren(...Array.from({ length: total }, () => Object.assign(document.createElement('span'), { className: 'pip' })));
   [...pips.children].forEach((pip, i) => { pip.dataset.state = hooks === 'checking' ? 'running' : i < trusted ? 'succeeded' : 'skipped'; });

@@ -53,7 +53,26 @@ test('setup keeps other hooks and never accepts hook trust on behalf of the user
   assert.equal(config.extra,12);
   assert.deepEqual(config.hooks.Stop[0],other);
   assert.equal(config.hooks.Stop.length,2);
+  assert.equal(config.hooks.PreToolUse.length,1);
+  assert.equal(config.hooks.PreToolUse[0].matcher,'^clocksleep$');
   assert.equal(fs.existsSync(path.join(profile,'config.toml')),false);
+});
+
+test('a closed hook output cannot silently claim a completion', async t => {
+  const h = sandbox(t), chat = randomUUID(), turn = randomUUID();
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = h.dir;
+  t.after(() => { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; });
+  const hook = (event, write) => receive({session_id:chat, turn_id:turn, hook_event_name:event},write);
+  await hook('UserPromptSubmit');
+  const id = '123456abcddd';
+  const result = offerNotice({id,notify_thread:chat,status:'failed',code:7}, {timeout:2000});
+  await until(() => fs.existsSync(path.join(h.dir,'backsoon-receivers',chat,id+'.json')));
+  await assert.rejects(hook('PostToolUse', () => {
+    throw Object.assign(Error('output closed'),{code:'EPIPE'});
+  }), /output closed/);
+  assert.deepEqual(await result,{state:'fallback'});
+  assert.equal(completionTurns(chat)[id],undefined);
 });
 
 test('the real worker accepts a hook receipt and an interrupted turn queues its result once', async t => {
