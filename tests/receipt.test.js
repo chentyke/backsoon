@@ -6,7 +6,7 @@ import http from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { entry, optional } from '../src/store.js';
+import { entry, identity, optional } from '../src/store.js';
 import { spawnSync } from 'node:child_process';
 import { exec, sandbox, until } from './helpers.js';
 
@@ -36,6 +36,11 @@ function desktop(t) {
           }
           fs.writeFileSync('read-receipt', turns[0]?.id ?? '');
           result = {data:turns};
+        }
+        if (q.method === 'thread/items/list') {
+          fs.appendFileSync('item-requests', JSON.stringify(q.params)+'\\n');
+          const pages = JSON.parse(fs.readFileSync('items.json','utf8'));
+          result = pages[q.params.cursor ?? 'first'];
         }
         console.log(JSON.stringify({id:q.id,result}));
       });
@@ -131,6 +136,56 @@ test('a local disconnect after sending reconciles with the recorded turn without
   await until(() => optional(file)?.state === 'received');
   assert.equal(optional(file).turnId,'delivered');
   assert.equal(sends,1);
+  assert.deepEqual(h.calls(),[]);
+});
+
+test('a lost steer acknowledgement checks the original turn and message, even outside the summary', async t => {
+  const {h,profile,thread} = desktop(t);
+  h.env.BACKSOON_PICKUP_WAIT = '0';
+  const sockets = path.join(profile,'app-server-control');
+  fs.mkdirSync(sockets);
+  const server = http.createServer(), ws = new WebSocketServer({server});
+  server.listen(path.join(sockets,'app-server-control.sock'));
+  await once(server,'listening');
+  t.after(() => { ws.close(); server.close(); });
+  const turnId = randomUUID();
+  let sends = 0, recorded;
+  ws.on('connection', client => client.on('message', raw => {
+    const {id,method,params} = JSON.parse(raw);
+    if (id == null) return;
+    if (method === 'turn/steer') {
+      sends++;
+      assert.equal(params.expectedTurnId,turnId);
+      const item = {type:'userMessage',content:params.input,clientId:params.clientUserMessageId};
+      const other = {...item,clientId:randomUUID()};
+      // A copied prompt in a later turn must never confirm this delivery.
+      h.write('turns.json',JSON.stringify([{id:'later',items:[other]},{id:turnId,items:[]}]));
+      h.write('items.json',JSON.stringify({
+        first:{data:[{item:other}],nextCursor:'earlier'},
+        earlier:{data:recorded ? [{item}] : []},
+      }));
+      client.terminate();
+      return;
+    }
+    const result = method === 'thread/read' ? {thread:{status:{type:'active'}}} :
+      method === 'thread/turns/list' ? {data:[{id:turnId,status:'inProgress'}]} : {};
+    client.send(JSON.stringify({id,result}));
+  }));
+  for (recorded of [true,false]) {
+    const id = await h.cli('start','--no-panel','--','true');
+    const file = path.join(h.env.BACKSOON_HOME,id,'notice.json');
+    const task = await h.ended(id);
+    await until(() => identity(task.worker_pid) !== task.worker_start);
+    const notice = optional(file);
+    assert.equal(notice.turnId,recorded ? turnId : undefined);
+    assert.equal(notice.state,recorded ? 'received' : 'unknown');
+    assert.equal(notice.retryMessage,undefined);
+    assert.doesNotMatch(JSON.stringify(notice),/clientId|expectedTurnId/);
+  }
+  const requests = fs.readFileSync(path.join(h.dir,'item-requests'),'utf8').trim().split('\n').map(JSON.parse);
+  assert.deepEqual(requests.map(q => q.cursor),[undefined,'earlier',undefined,'earlier']);
+  assert.ok(requests.every(q => q.threadId === thread && q.turnId === turnId && q.deferOutput));
+  assert.equal(sends,2);
   assert.deepEqual(h.calls(),[]);
 });
 

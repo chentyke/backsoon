@@ -204,7 +204,7 @@ test('direct delivery and a simultaneous tool return cannot both take a result',
       if (first === 'hook') hookResult = hook('PostToolUse',turn);
       reserved = await reserve(turn);
       if (first === 'direct') hookResult = hook('PostToolUse',turn);
-      return reserved ? ['steered','',turn] : ['fallback'];
+      return reserved ? {state:'steered',turnId:turn} : {state:'fallback'};
     }});
     assert.equal(wrongTurn,false);
     assert.equal(reserved,first === 'direct');

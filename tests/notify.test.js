@@ -8,6 +8,17 @@ import { WebSocketServer } from 'ws';
 import { entry } from '../src/store.js';
 import { exec, sandbox, until } from './helpers.js';
 import { catalogs } from '../src/web/i18n.js';
+import { Rpc } from '../src/rpc.js';
+
+test('a server request cannot answer an outgoing call with the same numeric ID', async () => {
+  let request;
+  const rpc = new Rpc(message => { request = message; });
+  const response = rpc.call('thread/read', {threadId:'origin'});
+  rpc.receive(JSON.stringify({id:request.id, method:'item/commandExecution/requestApproval', params:{}}));
+  rpc.receive(JSON.stringify({id:request.id}));
+  rpc.receive(JSON.stringify({id:request.id, result:{thread:{id:'origin'}}}));
+  assert.deepEqual(await response, {thread:{id:'origin'}});
+});
 
 test('default notifications interrupt an active turn, resume an idle chat and avoid a second send after a lost acknowledgement', async (t) => {
   const h = sandbox(t),
@@ -49,6 +60,16 @@ test('default notifications interrupt an active turn, resume an idle chat and av
           client.send(JSON.stringify({ id: q.id, error: { code: -32602, message: 'turn mismatch' } }));
           return;
         }
+        if (behavior === 'error') {
+          client.send(JSON.stringify({id:q.id, error:{code:-32603, message:'unexpected failure after forwarding turn'}}));
+          return;
+        }
+        if (['compact','review','other'].includes(behavior)) {
+          const error = {code:-32600, message:'Input rejected',
+            data:{codexErrorInfo:{activeTurnNotSteerable:{turnKind:behavior}}}};
+          client.send(JSON.stringify({id:q.id,error}));
+          return;
+        }
         result = { turnId: 'turn' };
       }
       client.send(JSON.stringify({ id: q.id, result }));
@@ -60,6 +81,10 @@ test('default notifications interrupt an active turn, resume an idle chat and av
     ['idle-disconnect', 'unknown'],
     ['unloaded', 'queued'],
     ['rejected', 'queued'],
+    ['compact', 'queued'],
+    ['review', 'queued'],
+    ['other', 'unknown'],
+    ['error', 'unknown'],
     ['disconnect', 'unknown'],
   ]) {
     requests = [];

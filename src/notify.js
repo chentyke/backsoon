@@ -51,11 +51,19 @@ export async function checkNoticeAccess(task) {
   return null;
 }
 
+function refused(error) {
+  if (!(error instanceof Rejected)) return false;
+  if ([-32601, -32602].includes(error.code)) return true;
+  if (error.code !== -32600) return false;
+  const blocked = error.info?.activeTurnNotSteerable;
+  if (blocked) return error.method === 'turn/steer' && ['compact', 'review'].includes(blocked.turnKind);
+  return /no active turn|not loaded|\bturn\b.*(?:mismatch|not found)|\bexpected (?:active )?turn\b|not supported/i.test(error.message);
+}
+
 // A completion for an idle chat that the connected service has loaded starts a
 // turn there, so the result is confirmed by the turn ID it returns.
 export async function steer(thread, message, remote = 'unix://', startIdle = false, reserve) {
-  let socket,
-    sent = false;
+  let socket, attempt;
   try {
     let api;
     ({ socket, api } = connectRpc(remote, 3000));
@@ -66,45 +74,38 @@ export async function steer(thread, message, remote = 'unix://', startIdle = fal
     const state = info.thread.status.type;
     const input = [{ type: 'text', text: message }];
     if (startIdle && state === 'idle') {
-      sent = true;
-      const result = await api.call('turn/start', { threadId: thread, input, clientUserMessageId: randomUUID() }, deadline);
-      return result.turn?.id ? ['resumed', '', result.turn.id] : ['unknown', msg('partialAck')];
+      attempt = {clientId:randomUUID()};
+      const result = await api.call('turn/start', { threadId: thread, input, clientUserMessageId: attempt.clientId }, deadline);
+      return result.turn?.id ? {state:'resumed', turnId:result.turn.id} : {state:'unknown', detail:msg('partialAck'), attempt};
     }
     if (state !== 'active')
-      return [
-        'fallback',
-        state === 'notLoaded' ? msg('chatUnloaded') : msg('inactiveChat'),
-      ];
+      return {state:'fallback', detail:state === 'notLoaded' ? msg('chatUnloaded') : msg('inactiveChat')};
     const { data } = await api.call(
       'thread/turns/list',
       { threadId: thread, itemsView: 'notLoaded', limit: 1, sortDirection: 'desc' },
       deadline,
     );
-    if (data[0]?.status !== 'inProgress') return ['fallback', msg('noTurn')];
+    if (data[0]?.status !== 'inProgress' || !data[0].id) return {state:'fallback', detail:msg('noTurn')};
     const turn = data[0].id;
-    if (reserve && !await reserve(turn)) return ['fallback', msg('noTurn')];
-    sent = true;
+    if (reserve && !await reserve(turn)) return {state:'fallback', detail:msg('noTurn')};
+    attempt = {clientId:randomUUID(), turnId:turn};
     const result = await api.call(
       'turn/steer',
       {
         threadId: thread,
         expectedTurnId: turn,
-        clientUserMessageId: randomUUID(),
+        clientUserMessageId: attempt.clientId,
         input,
       },
       deadline,
     );
     return result.turnId === turn
-      ? ['steered', '', turn]
-      : ['unknown', msg('wrongTurn')];
+      ? {state:'steered', turnId:turn}
+      : {state:'unknown', detail:msg('wrongTurn'), attempt};
   } catch (e) {
-    const refused =
-      e instanceof Rejected &&
-      ([-32601, -32602].includes(e.code) ||
-        /no active turn|not loaded|turn.*(?:mismatch|not found)|expected.*turn|not supported/i.test(
-          e.message,
-        ));
-    return [!sent || refused ? 'fallback' : 'unknown', e.message.slice(0, 400)];
+    const detail = e.message.slice(0, 400);
+    if (!attempt) return {state:'fallback', detail};
+    return refused(e) ? {state:'refused', detail} : {state:'unknown', detail, attempt};
   } finally {
     socket?.terminate();
   }
@@ -147,8 +148,8 @@ async function queue(task, message) {
 // Delivers one message the way the default `steer` mode does: into the active
 // turn when there is one, otherwise queued with a request to resume the chat.
 export async function sendToChat(thread, message, remote = null) {
-  const [state, detail] = await steer(thread, message, remote || undefined);
-  if (state !== 'fallback') return { state, detail };
+  const {state, detail} = await steer(thread, message, remote || undefined);
+  if (state !== 'fallback' && state !== 'refused') return { state, detail:detail || '' };
   const result = await queue({ notify: 'resume', notify_thread: thread, remote }, message);
   return { state: result.state, detail: result.detail || '' };
 }
@@ -182,18 +183,18 @@ async function startQueued(threadId, message) {
 async function deliver(file, task, message, issues, options) {
   const finished = options.kind === 'done';
   const local = finished && !task.remote && ['steer','resume'].includes(task.notify);
-  let result;
+  let result, attempt;
   if (task.notify === 'steer') {
     const tryDirect = local ? (text, reserve) => steer(task.notify_thread, text, 'unix://', false, reserve) : null;
-    result = await offerNotice(task, { ...options, tryDirect });
-    if (result.state === 'superseded') return { state: 'superseded', issues };
-    if (result.state === 'unknown') result.detail = msg('partialAck');
-    if (result.state === 'fallback') {
-      const [steered, detail, turnId] = await steer(task.notify_thread, message, task.remote, finished);
-      result = { state: steered, detail, turnId };
-    }
+    const offer = await offerNotice(task, { ...options, tryDirect });
+    if (offer.state === 'superseded') return { state: 'superseded', issues };
+    if (offer.state === 'unknown' && !offer.detail) offer.detail = msg('partialAck');
+    // Keep request IDs private until history confirms the receiving turn.
+    ({attempt, ...result} = offer.state === 'fallback'
+      ? await steer(task.notify_thread, message, task.remote, finished)
+      : offer);
   }
-  if (!result || result.state === 'fallback') {
+  if (!result || result.state === 'fallback' || result.state === 'refused') {
     const reason = result?.detail;
     if (local) await rememberNotice(task, 'watching').catch(() => {});
     const target = usesDesktopQueue(task) ? { ...task, notify: 'queue' } : task;
@@ -211,9 +212,9 @@ async function deliver(file, task, message, issues, options) {
   }
   if (local && ['queued','unknown'].includes(result.state)) {
     const queued = result.state === 'queued';
-    if (!queued) await rememberNotice(task, 'watching').catch(() => {});
+    if (!queued && !attempt) await rememberNotice(task, 'watching').catch(() => {});
     save(file, { ...result, time: now(), issues: issues + Number(!queued) });
-    let turnId = await noticeTurn(task.codex || codexCommand(), task);
+    let turnId = await noticeTurn(task.codex || codexCommand(), task, attempt);
     if (!turnId && queued && usesDesktopQueue(task)) turnId = await startQueued(task.notify_thread, message);
     if (turnId) result = {state:queued ? 'resumed' : 'received', turnId};
     else if (queued) result.resumed = false;

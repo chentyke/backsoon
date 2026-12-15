@@ -115,7 +115,8 @@ export async function waitChat(config) {
             const { thread } = await api.call('thread/read', { threadId: config.chat }, Math.min(end, Date.now() + 2000));
             if (thread) {
               name = thread.name || name;
-              report(thread.status?.activeFlags?.includes('waitingOnUserInput') ? 'needsInput' : 'running');
+              const flags = thread.status?.activeFlags ?? [];
+              report(flags.includes('waitingOnUserInput') || flags.includes('waitingOnApproval') ? 'needsInput' : 'running');
             }
           } catch { /* The turn history can still be available. */ }
         }
