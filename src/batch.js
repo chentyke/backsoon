@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { msg } from './locale.js';
-import { formatCommand } from './task.js';
+import { formatCommand, workflowSummary } from './task.js';
+import { ciQuery, sampleCI, workflowResult } from './activity.js';
 
 export function batchCommands(argv) {
   const commands = [[]];
@@ -39,8 +40,11 @@ export async function runBatch(commands) {
     const id = String(index + 1);
     const label = '[' + id + '] ';
     const name = label + formatCommand(argv).slice(0, 120);
-    const report = (state, code) => process.send({ id, kind: 'command', name, state, code });
+    const report = (state, code, conclusion) =>
+      process.send({ id, kind: 'command', name, state, code, workflow_conclusion: conclusion });
     report('running');
+    const ci = ciQuery(argv);
+    const first = ci && !ci.pr ? sampleCI(ci).catch(() => null) : null;
     let code = null;
     try {
       const child = spawn(argv[0], argv.slice(1), { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -52,11 +56,15 @@ export async function runBatch(commands) {
     } catch (error) {
       console.log(label + error.message);
     }
-    if (code !== 0) {
+    await first;
+    const workflow = code === 0 ? await workflowResult(argv, ci) : null;
+    const success = code === 0 && (!workflow || workflow.status === 'succeeded');
+    if (!success) {
       failed = true;
-      if (code != null) console.log(label + msg('failed') + msg('noticeExit', { code }));
+      if (workflow) console.log(label + workflowSummary(workflow, msg));
+      else if (code != null) console.log(label + msg('failed') + msg('noticeExit', { code }));
     }
-    report(code === 0 ? 'succeeded' : 'failed', code);
+    report(success ? 'succeeded' : 'failed', code, workflow?.workflow_conclusion);
   }));
   return failed ? 1 : 0;
 }

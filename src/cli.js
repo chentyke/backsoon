@@ -1,4 +1,4 @@
-import { formatCommand, isActive, taskState } from './task.js';
+import { formatCommand, isActive, resultSummary, taskState } from './task.js';
 import { msg } from './locale.js';
 import fs from 'node:fs';
 import { observe, processDetails } from './attach.js';
@@ -18,7 +18,7 @@ import {
   taskId,
   identity,
   detached,
-  tail,
+  taskLogs,
   records,
   entry,
   version,
@@ -28,10 +28,12 @@ import { registerRoot, launch, serve } from './dashboard.js';
 import { guideAvailable, openSetupGuide, printDesktopLink } from './onboarding.js';
 import { chatLabel } from './chat.js';
 import { checkNoticeAccess, retryNotice } from './notify.js';
+import { usesDesktopQueue } from './receipt.js';
 import { prepareOriginReceiver } from './receiver.js';
 import { codexCommand, inCodexSandbox } from './codex.js';
 import { scriptPath } from './progress.js';
 import { batchCommands } from './batch.js';
+import { canFollow } from './activity.js';
 
 const help = {
   start: msg('helpStart'),
@@ -169,7 +171,10 @@ async function startWorker(root, task, parentId) {
   const parent = folder(parentId, root);
   return withFileLock(path.join(parent, 'follow-up.lock'), async () => {
     const build = read(path.join(parent, 'task.json'));
-    if (build.status !== 'succeeded' || !build.ended) throw Error(msg('followUpNeedsSuccess'));
+    if (!canFollow(build)) {
+      const detail = build.ended && build.status === 'succeeded' ? ' ' + msg('workflowUnverified') : '';
+      throw Error(msg('followUpNeedsSuccess') + detail);
+    }
     const reservation = path.join(parent, 'follow-up.json');
     const previous = optional(reservation);
     if (previous) {
@@ -181,6 +186,15 @@ async function startWorker(root, task, parentId) {
     task.after_success = parentId;
     return start(reservation);
   });
+}
+
+// A watcher can exit cleanly even though the work failed or was never verified.
+function reportResult(task, prefix) {
+  const result = resultSummary(task, msg);
+  console.error(prefix + ' ' + result.state + result.code);
+  if (isActive(task.status)) return;
+  const code = task.code;
+  process.exitCode = code < 0 ? 128 - code : code || (task.status === 'succeeded' ? 0 : 1);
 }
 
 async function register(action, v, p, argv, rules) {
@@ -277,17 +291,15 @@ async function register(action, v, p, argv, rules) {
   if (inline) {
     const dir = folder(id, root);
     const result = read(path.join(dir, 'task.json'));
-    const lines = tail(dir);
+    const lines = taskLogs(dir, result);
     if (lines.length) console.log(lines.join('\n'));
-    const code = result.code ?? 1;
-    console.error('[BackSoon ' + id + ' done] ' + msg(result.status) + msg('noticeExit', { code }));
+    reportResult(result, '[BackSoon ' + id + ' done]');
     if (result.batch) console.error(result.stage);
-    process.exitCode = code < 0 ? 128 - code : code;
     return;
   }
   console.log(startedId);
   if (startedId !== id) {
-    console.error(msg('followUpExists', { id: startedId }));
+    reportResult(status(folder(startedId, root)), msg('followUpExists', { id: startedId }));
     return startedId;
   }
   const noticeWarning = receiverReady ? null : await checkNoticeAccess(task);
@@ -303,11 +315,13 @@ async function register(action, v, p, argv, rules) {
     return startedId;
   }
   const notice = desktop && optional(path.join(root, id, 'notice.json'));
-  if (notice && ['failed', 'unknown'].includes(notice.state)) {
-    console.error(msg('handoffNoticeIssue', { id, detail: notice.detail || msg('deliveryUnknown') }));
+  if (notice && (['failed', 'unknown'].includes(notice.state) || notice.resumed === false)) {
+    const detail = notice.resumed === false ? msg('queuedIdle') : notice.detail || msg('deliveryUnknown');
+    console.error(msg('handoffNoticeIssue', { id, detail }));
     return startedId;
   }
-  if (noticeWarning !== 'noticePermission' && desktop && ['resume', 'steer'].includes(notify) && destination === process.env.CODEX_THREAD_ID)
+  const canResume = !noticeWarning || (noticeWarning === 'wakeUnavailable' && usesDesktopQueue(task));
+  if (canResume && desktop && ['resume', 'steer'].includes(notify) && destination === process.env.CODEX_THREAD_ID)
     console.error(msg('handoff'));
   return startedId;
 }
@@ -419,7 +433,7 @@ export async function main([action, ...args]) {
   const dir = folder(p[0]),
     task = status(dir);
   if (action === 'show') console.log(JSON.stringify(task, null, 2));
-  else if (action === 'logs') console.log(tail(dir).join('\n'));
+  else if (action === 'logs') console.log(taskLogs(dir, task).join('\n'));
   else if (action === 'retry-notice') {
     const notice = await retryNotice(dir, task);
     if (['queued', 'resumed', 'steered', 'received'].includes(notice.state)) console.log(msg(notice.state));

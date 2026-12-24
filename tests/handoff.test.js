@@ -74,3 +74,69 @@ test('a failed build cannot launch its installation', async t => {
     error => error.stderr.includes('must have finished successfully'));
   assert.equal(fs.existsSync(path.join(h.dir, 'installed')), false);
 });
+
+test('a duplicate build notice reports the failed install without running or notifying twice', async t => {
+  const h = sandbox(t);
+  const build = await h.cli('start', '--notify', 'off', '--', 'true');
+  await h.ended(build);
+  const install = (...options) => exec(entry, [
+    'start', ...options, '--after-success', build, '--', 'sh', '-c', 'echo once >> installs; exit 7',
+  ], { cwd: h.dir, env: h.env });
+  const id = (await install()).stdout.trim();
+  assert.equal((await h.ended(id)).code, 7);
+  await until(() => h.calls().length === 1);
+  for (const options of [[], ['--auto']]) {
+    await assert.rejects(install(...options), error => {
+      assert.equal(error.code, 7);
+      assert.equal(error.stdout.trim(), id);
+      assert.match(error.stderr, /Failed.*exit code 7/i);
+      assert.ok(error.stderr.includes('backsoon show ' + id));
+      assert.doesNotMatch(error.stderr, /\[BackSoon .* done\]/);
+      return true;
+    });
+  }
+  assert.equal(fs.readFileSync(path.join(h.dir, 'installs'), 'utf8'), 'once\n');
+  assert.equal(h.calls().length, 1);
+});
+
+test('an unreachable remote cannot promise automatic pickup of queued results', async t => {
+  const h = sandbox(t);
+  h.env.CODEX_APP_TOOLS_PIPE_PATH = 'desktop';
+  h.env.QUEUE_REPLY = 'Warning: message was queued, but could not resume thread origin';
+  const { stdout, stderr } = await exec(entry, ['start', '--no-panel', '--notify', 'resume', '--', 'true'],
+    { cwd: h.dir, env: h.env });
+  const id = stdout.trim();
+  assert.match(stderr, /unreachable/);
+  assert.ok(stderr.includes('backsoon show ' + id));
+  assert.doesNotMatch(stderr, /automatically|final reply/);
+  const notice = await until(async () => JSON.parse(await h.cli('show', id)).notice);
+  assert.equal(notice.state, 'queued');
+  assert.equal(notice.resumed, false);
+  assert.equal(h.calls().length, 1);
+});
+
+test('a known failed resume overrides a successful connection check during panel startup', async t => {
+  const h = sandbox(t);
+  const service = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(service, 'listening');
+  t.after(() => service.close());
+  Object.assign(h.env, {
+    CODEX_APP_TOOLS_PIPE_PATH: 'desktop',
+    BACKSOON_REMOTE: 'ws://127.0.0.1:' + service.address().port,
+    BACKSOON_PORT: String(await port()),
+    QUEUE_REPLY: 'Warning: message was queued, but could not resume thread origin',
+  });
+  let start;
+  fs.mkdirSync(path.dirname(h.panelFile), { recursive: true });
+  await withFileLock(path.join(path.dirname(h.panelFile), 'panel-start.lock'), async () => {
+    start = exec(entry, ['start', '--notify', 'resume', '--', 'true'], { cwd: h.dir, env: h.env });
+    const call = await until(() => h.calls()[0]);
+    const id = call[call.indexOf('--message') + 1].split(' ')[1];
+    await until(async () => JSON.parse(await h.cli('show', id)).notice?.resumed === false);
+  });
+  const { stdout, stderr } = await start;
+  assert.match(stderr, /queued/i);
+  assert.ok(stderr.includes('backsoon show ' + stdout.trim()));
+  assert.doesNotMatch(stderr, /final reply/);
+  assert.equal(h.calls().length, 1);
+});

@@ -12,6 +12,7 @@ const api = page === '/' ? '/api/tasks' : '/api' + page;
 let data = [];
 let selected = page.startsWith('/tasks/') ? page.slice(7) : null;
 let logRequest = 0;
+let finalLogsFor = null;
 const motion = bindWindowMotion(dialog, () => {
   selected = null;
   render();
@@ -46,11 +47,15 @@ async function get(path) {
 
 async function loadLogs(id) {
   const request = ++logRequest;
+  // The worker closes its log before publishing the final task record.
+  const ended = data.find(task => task.id === id)?.ended;
   let text;
   try {
     const lines = await get('/api/logs/' + id);
     text = lines.join('\n') || msg('noOutput');
+    if (request === logRequest && ended) finalLogsFor = id;
   } catch {
+    if (request === logRequest) finalLogsFor = null;
     text = msg('logError');
   }
   if (selected !== id || request !== logRequest || log.textContent === text) return;
@@ -67,7 +72,7 @@ async function refresh() {
     connection.textContent = msg('connected');
     connection.className = "online";
     const expanded = selected;
-    if (expanded && !motion.closing) await loadLogs(expanded);
+    if (expanded && !motion.closing && expanded !== finalLogsFor) await loadLogs(expanded);
   } catch {
     connection.dataset.msg = 'disconnected';
     connection.textContent = msg('disconnected');

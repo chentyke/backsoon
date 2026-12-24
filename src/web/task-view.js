@@ -1,4 +1,4 @@
-import { finishedCount, isActive, taskPercent, taskState } from '../task.js';
+import { finishedCount, isActive, taskPercent, taskState, workflowSummary } from '../task.js';
 import { translator } from './i18n.js';
 
 const outcomeTones = {
@@ -82,12 +82,18 @@ export function createTaskFormatter(locale) {
   function rowContext(task, view) {
     if (view.state === 'resolved') return task.resolution.reason;
     if (task.batchResult) return msg('batchSummary', task.batchResult);
+    if (view.workflow) return view.workflow;
+    if (task.status === 'failed' && task.workflow_conclusion === 'success') return msg('exitCode') + ' ' + task.code;
     const items = ordered(task.activities || []);
-    const first = items[0];
+    // A new explicit progress line can start another phase after the test suite.
+    const pastPhase = task.progress_source === 'percent' && !view.checks && finishedCount(items) === items.length;
+    const first = pastPhase ? null : items[0];
     if (first?.state === 'needsInput' && view.active) return activityText(first) + ' — ' + msg(first.state);
     if (task.progress_error) return msg('progressUnavailable');
     if (task.blocker) return msg('waitingFor', { reason: task.blocker });
     if (task.warned_at && view.active) return msg('overTime');
+    if (task.progress_script && task.stage && items.every(item => ['succeeded', 'skipped'].includes(item.state)))
+      return task.stage;
     if (task.attached_pid && task.stage && !items.some(item => ['failed', 'needsInput'].includes(item.state))) return task.stage;
     if (first) {
       if (view.checks && first.state !== 'failed' && first.state !== 'needsInput')
@@ -108,6 +114,7 @@ export function createTaskFormatter(locale) {
 
   function describe(task, now = Date.now()) {
     const view = scenario(task);
+    view.workflow = workflowSummary(task, msg);
     const age = now / 1000 - task.progress_at;
     const changed = view.active && task.progress_at && age >= 60
       ? msg('progressAgo', { time: duration(Math.floor(age / 60) * 60) }) : '';

@@ -25,6 +25,19 @@ test('auto keeps a four-second command inline and returns failures without a pan
   assert.deepEqual(h.calls(), []);
 });
 
+test('verbose inline output ending with an ID stays separate from the completion marker', async t => {
+  const h = sandbox(t);
+  const label = 'ab12cd34ef56';
+  const { stdout, stderr } = await exec(entry, ['start', '--auto', '--', process.execPath, '-e',
+    "for (let i = 0; i < 99; i++) console.log('x'.repeat(700)); console.log('" + label + "')"],
+    { cwd: h.dir, env: h.env });
+  assert.equal(stdout, ('x'.repeat(700) + '\n').repeat(79) + label + '\n');
+  const id = stderr.match(/^\[BackSoon ([a-f0-9]{12}) done\]/)[1];
+  assert.notEqual(id, label);
+  assert.equal(h.state(id).status, 'succeeded');
+  assert.deepEqual(h.calls(), []);
+});
+
 test('an inline batch can trigger a short installation exactly once without notifications', async t => {
   const h = sandbox(t);
   h.env.CODEX_APP_TOOLS_PIPE_PATH = 'desktop';
