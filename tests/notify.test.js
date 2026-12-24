@@ -322,10 +322,11 @@ async function idleChatService(t, dir) {
 test('a CLI without queue --resume is warned about at startup and its accepted result is marked as not resumed', async t => {
   const h = sandbox(t);
   const remote = await idleChatService(t, h.dir);
-  Object.assign(h.env, { QUEUE_HELP: '      --remote <ADDR>' });
+  Object.assign(h.env, { QUEUE_HELP: '      --remote <ADDR>', CODEX_APP_TOOLS_PIPE_PATH: 'desktop' });
   const run = await exec(entry, ['start', '--notify', 'resume', '--no-panel', '--remote', remote, '--', 'true'], { cwd: h.dir, env: h.env });
   const id = run.stdout.trim();
   assert.match(run.stderr, /has no queue --resume option, so BackSoon cannot ask Codex to resume this chat/);
+  assert.doesNotMatch(run.stderr, /final reply/);
   const notice = await until(async () => JSON.parse(await h.cli('show', id)).notice);
   assert.equal(notice.state, 'queued');
   assert.equal(notice.resumed, false);

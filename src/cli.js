@@ -28,6 +28,7 @@ import { registerRoot, launch, serve } from './dashboard.js';
 import { guideAvailable, openSetupGuide, printDesktopLink } from './onboarding.js';
 import { chatLabel } from './chat.js';
 import { checkNoticeAccess, retryNotice } from './notify.js';
+import { usesDesktopQueue } from './receipt.js';
 import { prepareOriginReceiver } from './receiver.js';
 import { codexCommand, inCodexSandbox } from './codex.js';
 import { scriptPath } from './progress.js';
@@ -298,7 +299,7 @@ async function register(action, v, p, argv, rules) {
   }
   console.log(startedId);
   if (startedId !== id) {
-    console.error(msg('followUpExists', { id: startedId }));
+    reportResult(status(folder(startedId, root)), msg('followUpExists', { id: startedId }));
     return startedId;
   }
   const noticeWarning = receiverReady ? null : await checkNoticeAccess(task);
@@ -314,11 +315,13 @@ async function register(action, v, p, argv, rules) {
     return startedId;
   }
   const notice = desktop && optional(path.join(root, id, 'notice.json'));
-  if (notice && ['failed', 'unknown'].includes(notice.state)) {
-    console.error(msg('handoffNoticeIssue', { id, detail: notice.detail || msg('deliveryUnknown') }));
+  if (notice && (['failed', 'unknown'].includes(notice.state) || notice.resumed === false)) {
+    const detail = notice.resumed === false ? msg('queuedIdle') : notice.detail || msg('deliveryUnknown');
+    console.error(msg('handoffNoticeIssue', { id, detail }));
     return startedId;
   }
-  if (noticeWarning !== 'noticePermission' && desktop && ['resume', 'steer'].includes(notify) && destination === process.env.CODEX_THREAD_ID)
+  const canResume = !noticeWarning || (noticeWarning === 'wakeUnavailable' && usesDesktopQueue(task));
+  if (canResume && desktop && ['resume', 'steer'].includes(notify) && destination === process.env.CODEX_THREAD_ID)
     console.error(msg('handoff'));
   return startedId;
 }

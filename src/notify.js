@@ -46,7 +46,7 @@ export async function checkNoticeAccess(task) {
   } finally {
     socket?.terminate();
   }
-  if (task.notify !== 'queue' && (await queueOptions(task.codex || codexCommand()))?.resume === false)
+  if (task.notify !== 'queue' && !usesDesktopQueue(task) && (await queueOptions(task.codex || codexCommand()))?.resume === false)
     return 'resumeUnsupported';
   return null;
 }

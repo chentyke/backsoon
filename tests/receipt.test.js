@@ -267,7 +267,11 @@ test('a Desktop completion never asks a separate service to resume its chat', as
     methods.push(q.method);
     socket.send(JSON.stringify({id:q.id,result:q.method === 'thread/read' ? {thread:{status:{type:'notLoaded'}}} : {}}));
   }));
-  const id = await h.cli('start','--no-panel','--','false');
+  h.env.QUEUE_HELP = '      --remote <ADDR>';
+  const run = await exec(entry, ['start', '--no-panel', '--', 'false'], { cwd: h.dir, env: h.env });
+  assert.doesNotMatch(run.stderr, /has no queue --resume/);
+  assert.match(run.stderr, /final reply/);
+  const id = run.stdout.trim();
   const final = await until(async () => {
     const {notice} = JSON.parse(await h.cli('show',id));
     return notice?.resumed === false && notice;

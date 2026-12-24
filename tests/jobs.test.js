@@ -210,7 +210,9 @@ test('desktop prints panel URL on stderr; panel failure leaves a started job int
   const result = await start('--notify', 'resume');
   assert.match(result.stdout.trim(), /^[a-f0-9]{12}$/);
   assert.match(result.stderr, /chats\/origin/);
-  assert.match(result.stderr, /final reply/);
+  // The panel is reachable but this test's remote Codex service is not.
+  assert.match(result.stderr, /unreachable/);
+  assert.doesNotMatch(result.stderr, /final reply/);
   await until(() => h.calls().length === 1);
   const blocked = path.join(h.dir, 'blocked');
   h.write('blocked', '');
