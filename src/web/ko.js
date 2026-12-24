@@ -152,6 +152,8 @@ export default {
   "queueFallback": "대기열로 전환했습니다: {reason}",
   "resumeMissing": "재개 요청 없이 대기열에 추가했습니다: {cli}의 Codex CLI에는 queue --resume 옵션이 없습니다.",
   "exited": "프로세스 종료",
+  "workflowConclusion": "GitHub 워크플로 결과는 {conclusion}입니다",
+  "workflowUnverified": "GitHub 워크플로 결과를 확인할 수 없습니다",
   "succeeded": "완료",
   "failed": "실패",
   "stopped": "중지됨",

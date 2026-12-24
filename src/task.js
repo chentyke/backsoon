@@ -9,6 +9,21 @@ export function taskState(task) {
   return task.resolution ? 'resolved' : task.status;
 }
 
+// GitHub reports the overall run separately from individual jobs and the watcher.
+export function workflowSummary({ status, resolution, workflow_conclusion: conclusion }, msg) {
+  if (resolution || conclusion === undefined || status === 'stopped') return '';
+  if (status === 'exited') return msg('workflowUnverified');
+  if (!conclusion || (conclusion === 'success' && status !== 'succeeded')) return '';
+  return msg('workflowConclusion', { conclusion });
+}
+
+export function resultSummary(task, msg) {
+  const workflow = workflowSummary(task, msg);
+  const state = workflow || msg(taskState(task));
+  const code = task.code == null || (workflow && task.code === 0) ? '' : msg('noticeExit', { code: task.code });
+  return { state, code };
+}
+
 export function commandResult(code, attached, stopping) {
   let status;
   if (stopping) status = 'stopped';

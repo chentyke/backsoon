@@ -187,12 +187,20 @@ function summary(ticket) {
     return prefix + inspect;
   }
   if (!outcomes.has(ticket.status)) return null;
-  const code = Number.isSafeInteger(ticket.code) ? ', exit code ' + ticket.code : '';
+  // A successful watcher can report a failed or inconclusive workflow.
+  // Keep the raw command code in show, without adding untrusted output to the hook.
+  const inspectResult = ticket.code === 0 && ['failed', 'exited'].includes(ticket.status);
+  const code = !inspectResult && Number.isSafeInteger(ticket.code) ? ', exit code ' + ticket.code : '';
   const counts = ticket.batchResult;
   const batch = counts && [counts.total, counts.passed, counts.failed].every(Number.isSafeInteger)
     ? '\n' + msg('batchSummary', counts) : '';
-  const logs = ticket.includeAlert ? '\n' + inspect : ticket.status === 'failed' ? '\nbacksoon logs ' + ticket.id : '';
-  return '[BackSoon ' + ticket.id + ' done] ' + ticket.status + code + batch + logs;
+  const details = [];
+  if (ticket.includeAlert) details.push(inspect);
+  else {
+    if (inspectResult) details.push('backsoon show ' + ticket.id);
+    if (ticket.status === 'failed') details.push('backsoon logs ' + ticket.id);
+  }
+  return ['[BackSoon ' + ticket.id + ' done] ' + ticket.status + code + batch, ...details].join('\n');
 }
 
 export async function receive({session_id: chat, turn_id: turn, hook_event_name: event, tool_name, tool_input, prompt},

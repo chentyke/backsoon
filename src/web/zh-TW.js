@@ -152,6 +152,8 @@ export default {
   "queueFallback": "已改用佇列：{reason}",
   "resumeMissing": "已排入佇列，但未要求恢復對話：{cli} 的 Codex CLI 沒有 queue --resume 選項。",
   "exited": "原程序已結束",
+  "workflowConclusion": "GitHub 工作流程結果為 {conclusion}",
+  "workflowUnverified": "無法確認 GitHub 工作流程結果",
   "succeeded": "已完成",
   "failed": "失敗",
   "stopped": "已停止",

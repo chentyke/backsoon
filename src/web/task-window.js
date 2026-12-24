@@ -103,7 +103,7 @@ function renderHero(task, view) {
   const eta = view.eta;
   sheet.querySelector('.big-eta').textContent = eta;
   const hint = sheet.querySelector('.hint');
-  const exit = view.state === 'failed' && task.code != null ? msg('exitCode') + ' ' + task.code : '';
+  const exit = view.workflow || (view.state === 'failed' && task.code != null ? msg('exitCode') + ' ' + task.code : '');
   const stage = task.batchResult ? msg('batchSummary', task.batchResult) : task.stage;
   const parts = [task.resolution?.reason || stage, task.blocker && msg('waitingFor', { reason: task.blocker }),
     task.progress_error && msg('progressUnavailable'),

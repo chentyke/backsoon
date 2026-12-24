@@ -1,4 +1,4 @@
-import { finishedCount, isActive, taskPercent, taskState } from '../task.js';
+import { finishedCount, isActive, taskPercent, taskState, workflowSummary } from '../task.js';
 import { translator } from './i18n.js';
 
 const outcomeTones = {
@@ -82,6 +82,8 @@ export function createTaskFormatter(locale) {
   function rowContext(task, view) {
     if (view.state === 'resolved') return task.resolution.reason;
     if (task.batchResult) return msg('batchSummary', task.batchResult);
+    if (view.workflow) return view.workflow;
+    if (task.status === 'failed' && task.workflow_conclusion === 'success') return msg('exitCode') + ' ' + task.code;
     const items = ordered(task.activities || []);
     // A new explicit progress line can start another phase after the test suite.
     const pastPhase = task.progress_source === 'percent' && !view.checks && finishedCount(items) === items.length;
@@ -112,6 +114,7 @@ export function createTaskFormatter(locale) {
 
   function describe(task, now = Date.now()) {
     const view = scenario(task);
+    view.workflow = workflowSummary(task, msg);
     const age = now / 1000 - task.progress_at;
     const changed = view.active && task.progress_at && age >= 60
       ? msg('progressAgo', { time: duration(Math.floor(age / 60) * 60) }) : '';

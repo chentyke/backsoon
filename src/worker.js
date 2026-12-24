@@ -4,11 +4,11 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { Output } from './output.js';
-import { commandResult, failureExcerpt } from './task.js';
+import { commandResult, failureExcerpt, resultSummary } from './task.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { read, save, now, identity, entry, taskLogs } from './store.js';
 import { Estimate, pastRange, sample, signalGroup } from './progress.js';
-import { ciQuery, sampleCI, setActivity } from './activity.js';
+import { ciQuery, sampleCI, setActivity, workflowResult } from './activity.js';
 import { Notifications } from './notify.js';
 import { trackWorker } from './receiver.js';
 
@@ -48,19 +48,24 @@ async function runTask(dir, task, ready) {
   }
   const notices = task.notify_thread ? new Notifications(dir, task, background) : null;
   const output = new Output(dir, task, notices);
-  const ci = !task.progress_script && ciQuery(task.argv);
+  const ci = ciQuery(task.argv);
+  const monitorChecks = ci && !task.progress_script;
   if (ci && task.attached_pid) ci.bin = 'gh';
   const ciController = new AbortController();
   let ciRead, nextCI = 0;
+  function recordChecks(items) {
+    if (!items || !monitorChecks) return;
+    items.sort((a, b) => a.id.localeCompare(b.id));
+    if (JSON.stringify(task.activities) !== JSON.stringify(items)) {
+      task.activities = items;
+      task.progress_at = task.updated = now();
+    }
+  }
   function checkCI() {
-    return sampleCI(ci, task.attached_cwd || task.cwd, ciController.signal).then(items => {
-      items.sort((a, b) => a.id.localeCompare(b.id));
-      if (JSON.stringify(task.activities) !== JSON.stringify(items)) {
-        task.activities = items;
-        task.progress_at = task.updated = now();
-      }
+    return sampleCI(ci, task.attached_cwd || task.cwd, ciController.signal).then(({ items }) => {
+      recordChecks(items);
     }).catch(() => {
-      // The watched command still owns the outcome if an optional reading fails.
+      // A missed progress reading does not establish the final workflow result.
     }).finally(() => { nextCI = now() + ci.interval; ciRead = null; });
   }
   let child,
@@ -104,6 +109,7 @@ async function runTask(dir, task, ready) {
         detached: true,
         stdio: task.watch || task.batch ? ['ignore', 'pipe', 'pipe', 'ipc'] : ['ignore', 'pipe', 'pipe'],
       });
+      if (ci && !ci.pr && task.progress_script && !task.attached_pid) ciRead = checkCI();
       if (task.watch || task.batch) child.on('message', item => {
         setActivity(task, item, now());
         if (task.batch && item.state === 'failed' && !task.first_failure && !stopping()) {
@@ -140,7 +146,7 @@ async function runTask(dir, task, ready) {
         if (stopAt != null && t - stopAt >= 1.5) signalGroup(child.pid, 'SIGKILL');
         if (closed && (stopAt == null || t - stopAt >= 1.5 || !signalGroup(child.pid, 0))) break;
         if (stopAt == null && !closed) {
-          if (ci && !ciRead && t >= nextCI) ciRead = checkCI();
+          if (monitorChecks && !ciRead && t >= nextCI) ciRead = checkCI();
           if (t - (task.checked_at || 0) >= 5) task.checked_at = task.updated = t;
           if (task.warn_after && !task.warned_at && t - task.started >= task.warn_after) {
             task.warned_at = task.updated = t;
@@ -175,13 +181,19 @@ async function runTask(dir, task, ready) {
           clearInterval(check);
         }
       }
-      if (ci && !stopping() && !failure) {
+      let workflow;
+      if (!stopping() && !failure) {
         await ciRead;
-        await checkCI();
+        if (!task.attached_pid) workflow = await workflowResult(task.argv, ci, task.cwd, ciController.signal);
+        if (workflow) {
+          task.workflow_conclusion = workflow.workflow_conclusion;
+          recordChecks(workflow.items);
+        } else if (monitorChecks) await checkCI();
       }
       if (failure) throw failure;
       const code = child.signalCode ? -os.constants.signals[child.signalCode] : child.exitCode;
       Object.assign(task, commandResult(code, Boolean(task.attached_pid), stopping()));
+      if (workflow && task.status === 'succeeded') task.status = workflow.status;
       if (task.status === 'succeeded' && output.completed != null)
         Object.assign(task, {
           percent: 100,
@@ -227,8 +239,7 @@ async function runTask(dir, task, ready) {
   }
   save(file, task);
   if (!notices) return;
-  const code = task.code == null ? '' : msg('noticeExit', { code: task.code });
-  const state = msg(task.status);
+  const { state, code } = resultSummary(task, msg);
   const failed = task.status === 'failed' && failureExcerpt(taskLogs(dir, task), task.first_failure);
   if (failed) {
     const output = task.batch ? task.stage + '\n' + failed : failed;

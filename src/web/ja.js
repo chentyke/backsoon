@@ -152,6 +152,8 @@ export default {
   "queueFallback": "キューに切り替えました: {reason}",
   "resumeMissing": "再開を要求せずにキューへ追加しました：{cli} の Codex CLI には queue --resume がありません。",
   "exited": "プロセス終了",
+  "workflowConclusion": "GitHub ワークフローの結果は {conclusion} です",
+  "workflowUnverified": "GitHub ワークフローの結果を確認できませんでした",
   "succeeded": "完了",
   "failed": "失敗",
   "stopped": "停止済み",

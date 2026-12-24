@@ -152,6 +152,8 @@ export default {
   "queueFallback": "Switched to the queue: {reason}",
   "resumeMissing": "Queued without a resume request: the Codex CLI at {cli} has no queue --resume option.",
   "exited": "Process ended",
+  "workflowConclusion": "GitHub workflow conclusion: {conclusion}",
+  "workflowUnverified": "Could not verify the GitHub workflow result",
   "succeeded": "Completed",
   "failed": "Failed",
   "stopped": "Stopped",

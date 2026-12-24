@@ -9,6 +9,27 @@ import { msg } from '../src/locale.js';
 import { setup } from '../src/setup.js';
 import { sandbox, until } from './helpers.js';
 
+test('a hook reports the failed or unverified work without calling a zero watcher exit a success', async t => {
+  const h = sandbox(t);
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = h.dir;
+  t.after(() => { if (previous === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previous; });
+  for (const status of ['failed', 'exited']) {
+    const chat = randomUUID(), turn = randomUUID(), id = '123456abcdef';
+    const folder = path.join(h.dir, 'backsoon-receivers', chat);
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, id + '.delivery'), JSON.stringify({
+      id, status, state: 'unsent', code: 0, latest: 'private text', workflow_conclusion: 'unexpected text',
+    }));
+    let notice;
+    await receive({ session_id: chat, turn_id: turn, hook_event_name: 'UserPromptSubmit', prompt: 'New request' },
+      data => { notice = data.hookSpecificOutput.additionalContext; });
+    assert.ok(notice.includes('done] ' + status));
+    assert.ok(notice.includes('backsoon show ' + id));
+    assert.doesNotMatch(notice, /exit code 0|private text|unexpected text/);
+  }
+});
+
 test('a newer prompt takes ownership, stale Stop cannot consume, and a result reaches only one hook', async t => {
   const h = sandbox(t);
   const profile = path.join(h.dir, 'profile');

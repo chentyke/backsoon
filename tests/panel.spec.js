@@ -526,3 +526,30 @@ test('an available update can be retried and reloads the same narrow panel in th
   expect(page.url()).toBe(base);
   expect(clicks).toBe(2);
 });
+
+test('a finished workflow keeps its conclusion and stops re-reading logs after a successful load', async ({ page }) => {
+  const task = { id: 'build', name: 'CI run', started: 100, status: 'running', argv: ['gh', 'run', 'watch', '17'] };
+  let refreshes = 0, reads = 0;
+  await page.route('**/api/tasks', route => {
+    refreshes++;
+    return route.fulfill({ json: [task] });
+  });
+  await page.route('**/api/logs/build', route => {
+    if (!task.ended) return route.fulfill({ json: ['Building'] });
+    if (++reads === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ json: ['Error: missing file', '…', 'Cleanup'] });
+  });
+  await page.goto(new URL('/', url).href);
+  await page.getByRole('button', { name: /CI run/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('pre')).toHaveText('Building');
+  Object.assign(task, { status: 'failed', code: 0, ended: 110, workflow_conclusion: 'failure' });
+  await expect(dialog.locator('pre')).toHaveText(catalogs.en.logError);
+  await expect(dialog.locator('pre')).toContainText('Error: missing file');
+  const message = catalogs.en.workflowConclusion.replace('{conclusion}', 'failure');
+  await expect(dialog.locator('.hint')).toHaveText(message);
+  await expect(page.locator('#ended .context')).toHaveText(message);
+  const after = refreshes;
+  await expect.poll(() => refreshes).toBeGreaterThan(after + 1);
+  expect(reads).toBe(2);
+});
