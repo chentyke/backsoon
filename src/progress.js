@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { now, read, records } from './store.js';
+import { taskPercent } from './task.js';
 
 export function pastRange(root, task) {
   if (task.watch || task.attached_pid) return null;
@@ -75,7 +76,7 @@ export class Estimate {
     ]);
     if (this.source !== source) this.reset();
     this.source = source;
-    const pct = task.percent;
+    const pct = taskPercent(task);
     if (task.status !== 'running' || task.blocker || task.watch || task.progress_error || pct === 100) {
       this.reset();
       return null;

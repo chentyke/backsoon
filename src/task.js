@@ -24,10 +24,16 @@ export function finishedCount(items) {
 export function taskPercent(task) {
   const state = taskState(task);
   if (state === 'succeeded' || state === 'resolved') return 100;
-  if (Number.isFinite(task.percent) && task.percent >= 0 && task.percent <= 100) return task.percent;
   const items = task.activities || [];
-  if (items.length && items.every(item => ['checks', 'chat', 'command'].includes(item.kind)))
-    return 100 * finishedCount(items) / items.length;
+  const counted = items.length && items.every(item => ['checks', 'chat', 'command'].includes(item.kind));
+  // Checks may arrive independently of the log, even after its last percentage.
+  const useActivities = task.progress_source === 'percent' && (counted || finishedCount(items) < items.length);
+  if (!useActivities && Number.isFinite(task.percent) && task.percent >= 0 && task.percent <= 100)
+    return task.percent;
+  // A script's step counts describe individual jobs. Only its top-level
+  // percent describes the entire run, even if it reports just one step.
+  if (task.progress_script) return null;
+  if (counted) return 100 * finishedCount(items) / items.length;
   if (items.length === 1) {
     const { done, total } = items[0];
     if (Number.isFinite(done) && Number.isFinite(total) && done >= 0 && done <= total && total > 0)

@@ -83,11 +83,15 @@ export function createTaskFormatter(locale) {
     if (view.state === 'resolved') return task.resolution.reason;
     if (task.batchResult) return msg('batchSummary', task.batchResult);
     const items = ordered(task.activities || []);
-    const first = items[0];
+    // A new explicit progress line can start another phase after the test suite.
+    const pastPhase = task.progress_source === 'percent' && !view.checks && finishedCount(items) === items.length;
+    const first = pastPhase ? null : items[0];
     if (first?.state === 'needsInput' && view.active) return activityText(first) + ' — ' + msg(first.state);
     if (task.progress_error) return msg('progressUnavailable');
     if (task.blocker) return msg('waitingFor', { reason: task.blocker });
     if (task.warned_at && view.active) return msg('overTime');
+    if (task.progress_script && task.stage && items.every(item => ['succeeded', 'skipped'].includes(item.state)))
+      return task.stage;
     if (task.attached_pid && task.stage && !items.some(item => ['failed', 'needsInput'].includes(item.state))) return task.stage;
     if (first) {
       if (view.checks && first.state !== 'failed' && first.state !== 'needsInput')

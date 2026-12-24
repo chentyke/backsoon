@@ -60,7 +60,7 @@ export class OutputActivity {
     // Node emits these totals in both TAP and its default spec reporter.
     match = /^(?:#|ℹ) (tests|pass|fail|skipped) (\d+)\s*$/u.exec(line);
     if (match) {
-      this.nodeTotals ??= {};
+      if (!this.nodeTotals || match[1] === 'tests') this.nodeTotals = {};
       this.nodeTotals[match[1]] = Number(match[2]);
       const { tests, pass = 0, fail = 0, skipped = 0 } = this.nodeTotals;
       if (tests) put({ id: 'tests', kind: 'tests', state: fail ? 'failed' : pass + skipped === tests ? 'succeeded' : 'running',

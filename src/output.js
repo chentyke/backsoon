@@ -3,6 +3,7 @@ import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { now, save } from './store.js';
 import { OutputActivity } from './activity.js';
+import { finishedCount } from './task.js';
 import { msg } from './locale.js';
 
 export class Output {
@@ -60,6 +61,9 @@ export class Output {
     Object.assign(task, { latest: line.slice(-1000), updated: now() });
     if (!task.progress_script && !task.watch && !task.batch) {
       const recognized = this.activity.read(line, task.updated);
+      // A new tool reading supersedes the previous phase's percentage.
+      if (recognized && task.activities?.length && task.progress_source === 'percent')
+        Object.assign(task, { percent: null, progress_source: null });
       const counts = /^\[([\d,]{1,20}) \/ ([\d,]{1,20})\]/.exec(line);
       if (counts) {
         const [done, total] = counts.slice(1).map((s) => Number(s.replaceAll(',', '')));
@@ -81,14 +85,12 @@ export class Output {
       } else if (task.progress_source === 'bazel' && /^\s*(?:Linking|Compiling|Building)\s+\S/.test(line)) {
         task.stage = line.trim().slice(0, 500);
       } else if (!recognized && task.progress_source !== 'bazel') {
-        const percent = [...line.matchAll(/(?<![\d.\-])((?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))\s*%/g)].at(
-          -1,
+        const percent = /^(?:(progress)(?:\s+|[:=]\s*))?(100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*%$/i.exec(
+          line.trim(),
         );
-        if (percent)
-          Object.assign(task, {
-            percent: Number(percent[1]),
-            progress_source: line.trim() === percent[0] ? 'percent' : null,
-          });
+        const items = task.activities;
+        if (percent && (!items?.length || (percent[1] && finishedCount(items) === items.length)))
+          Object.assign(task, { percent: Number(percent[2]), progress_source: 'percent' });
       }
       if (previous[0] !== task.percent || previous[1] !== task.stage) task.progress_at = task.updated;
       const success = /^INFO: Build completed successfully, ([\d,]{1,20}) total actions?$/.exec(
