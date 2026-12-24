@@ -363,7 +363,7 @@ test('the CLI that Codex desktop names is used before an older one on PATH', asy
   assert.deepEqual(call.slice(0, 4), ['queue', '--resume', '--thread', 'origin']);
 });
 
-test('a failed task notice carries the diagnostic above trailing output and points to the full log', async t => {
+test('a failed task notice carries the diagnostic above trailing output and points to a log excerpt', async t => {
   const h = sandbox(t);
   const script = 'echo "AssertionError: Expected 1 to equal 2" >&2; for i in 1 2 3 4 5 6 7 8; do echo "    at frame $i" >&2; done; echo "Node.js v22.12.0" >&2; exit 1';
   const id = await h.cli('start', '--', 'sh', '-c', script);
@@ -372,6 +372,6 @@ test('a failed task notice carries the diagnostic above trailing output and poin
   assert.match(message, new RegExp('^\\[BackSoon ' + id + ' done\\]'));
   assert.match(message, /exit code 1/);
   assert.match(message, /AssertionError: Expected 1 to equal 2\n…\n/);
-  assert.match(message, /Node\.js v22\.12\.0\nFull log: backsoon logs /);
+  assert.match(message, /Node\.js v22\.12\.0\nLog excerpt: backsoon logs /);
   assert.ok(message.endsWith('backsoon logs ' + id));
 });

@@ -160,7 +160,7 @@ export default {
   "bazelDone": "Bazel build actions completed: {count}",
   "noticeExit": ", exit code {code}",
   "finished": "{state}{code}.\nLast output: {output}",
-  "finishedFailed": "{state}{code}.\nLast output:\n{output}\nFull log: backsoon logs {id}",
+  "finishedFailed": "{state}{code}.\nLast output:\n{output}\nLog excerpt: backsoon logs {id}",
   "none": "(none)",
   "awaitReply": "Waiting for the final reply from chat {chat}",
   "chatTurn": "Chat {chat}, turn {turn}",

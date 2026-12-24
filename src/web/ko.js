@@ -160,7 +160,7 @@ export default {
   "bazelDone": "Bazel 빌드에서 완료한 작업 수: {count}",
   "noticeExit": ", 종료 코드 {code}",
   "finished": "{state}{code}.\n마지막 출력: {output}",
-  "finishedFailed": "{state}{code}.\n마지막 출력:\n{output}\n전체 로그: backsoon logs {id}",
+  "finishedFailed": "{state}{code}.\n마지막 출력:\n{output}\n로그 일부: backsoon logs {id}",
   "none": "(없음)",
   "awaitReply": "채팅 {chat}의 최종 답변을 기다리는 중입니다.",
   "chatTurn": "채팅 {chat}, 대화 차례 {turn}",

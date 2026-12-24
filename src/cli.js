@@ -18,7 +18,7 @@ import {
   taskId,
   identity,
   detached,
-  tail,
+  taskLogs,
   records,
   entry,
   version,
@@ -277,7 +277,7 @@ async function register(action, v, p, argv, rules) {
   if (inline) {
     const dir = folder(id, root);
     const result = read(path.join(dir, 'task.json'));
-    const lines = tail(dir);
+    const lines = taskLogs(dir, result);
     if (lines.length) console.log(lines.join('\n'));
     const code = result.code ?? 1;
     console.error('[BackSoon ' + id + ' done] ' + msg(result.status) + msg('noticeExit', { code }));
@@ -419,7 +419,7 @@ export async function main([action, ...args]) {
   const dir = folder(p[0]),
     task = status(dir);
   if (action === 'show') console.log(JSON.stringify(task, null, 2));
-  else if (action === 'logs') console.log(tail(dir).join('\n'));
+  else if (action === 'logs') console.log(taskLogs(dir, task).join('\n'));
   else if (action === 'retry-notice') {
     const notice = await retryNotice(dir, task);
     if (['queued', 'resumed', 'steered', 'received'].includes(notice.state)) console.log(msg(notice.state));

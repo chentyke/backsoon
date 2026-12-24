@@ -160,7 +160,7 @@ export default {
   "bazelDone": "Bazel 已完成 {count} 项构建工作",
   "noticeExit": "，退出码 {code}",
   "finished": "{state}{code}。\n最后输出：{output}",
-  "finishedFailed": "{state}{code}。\n最后输出：\n{output}\n完整日志：backsoon logs {id}",
+  "finishedFailed": "{state}{code}。\n最后输出：\n{output}\n日志片段：backsoon logs {id}",
   "none": "无",
   "awaitReply": "正在等待聊天 {chat} 的最终回复",
   "chatTurn": "聊天 {chat}，轮次 {turn}",

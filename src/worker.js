@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { Output } from './output.js';
 import { commandResult, failureExcerpt } from './task.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { read, save, now, identity, entry, tail } from './store.js';
+import { read, save, now, identity, entry, taskLogs } from './store.js';
 import { Estimate, pastRange, sample, signalGroup } from './progress.js';
 import { ciQuery, sampleCI, setActivity } from './activity.js';
 import { Notifications } from './notify.js';
@@ -229,7 +229,7 @@ async function runTask(dir, task, ready) {
   if (!notices) return;
   const code = task.code == null ? '' : msg('noticeExit', { code: task.code });
   const state = msg(task.status);
-  const failed = task.status === 'failed' && failureExcerpt(tail(dir, 40));
+  const failed = task.status === 'failed' && failureExcerpt(taskLogs(dir, task), task.first_failure);
   if (failed) {
     const output = task.batch ? task.stage + '\n' + failed : failed;
     await notices.send(msg('finishedFailed', { state, code, output, id: task.id }), 'done');

@@ -42,14 +42,27 @@ export function taskPercent(task) {
   return null;
 }
 
-// A failing command often prints its cause above trailing noise such as a
-// stack trace or a runtime version banner. Keep the last few lines, and the
-// latest unindented diagnostic line when it falls before them.
-const diagnostic = /error|fail|fatal|panic|exception|assert|traceback|denied|cannot|unable|not found/i;
-export function failureExcerpt(lines, shown = 6) {
-  const recent = lines.filter(line => line.trim()).slice(-40).map(line => line.slice(0, 240));
+// Match diagnostic words and exception names, avoiding flags and file names.
+const diagnostic = /(?:^|[\s.:(\[])(?:[a-z0-9]*(?:error|exception)|fail(?:ed|ure)?|fatal|panic|assert(?:ion)?|traceback|denied|cannot|unable|not found|ENOENT)(?=[\s:,!\[\])]|\.?$)|错误|錯誤|失败|失敗|エラー|오류|실패/i;
+const cleanCount = /\b(?:0|no) (?:errors?|failures?|failed)\b|\b(?:errors?|failures?|failed|fail)[:\s]+0\b/gi;
+export function diagnosticIndex(line, firstFailure) {
+  if (firstFailure && !line.startsWith('[' + firstFailure + '] ')) return -1;
+  if (!diagnostic.test(line) || /^(?:\[\d+\] )?\s*(?:PASS(?:ED)?\b|ok \d+\b|[✓✔])/i.test(line)) return -1;
+  // Preserve offsets when a clean count precedes a real error on the same line.
+  return line.replace(cleanCount, text => ' '.repeat(text.length)).search(diagnostic);
+}
+export function failureExcerpt(lines, firstFailure) {
+  const shown = 6;
+  let cause = -1;
+  const recent = lines.filter(line => line.trim()).map((line, index) => {
+    const at = diagnosticIndex(line, firstFailure);
+    if (at >= 0 && cause < 0) cause = index;
+    // A compiler path can fill the entire excerpt before the error itself.
+    if (line.length > 240 && at > 160)
+      line = (firstFailure ? '[' + firstFailure + '] ' : '') + '…' + line.slice(at - 80);
+    return line.slice(0, 240);
+  });
   const end = recent.slice(-shown);
-  const cause = recent.findLastIndex(line => /^\S/.test(line) && diagnostic.test(line));
   if (cause < 0 || cause >= recent.length - shown) return end.join('\n');
   return [recent[cause], ...(cause < recent.length - shown - 1 ? ['…'] : []), ...end].join('\n');
 }

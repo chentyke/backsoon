@@ -1,4 +1,4 @@
-import { isActive, taskPercent } from './task.js';
+import { isActive, diagnosticIndex, taskPercent } from './task.js';
 import { msg } from './locale.js';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -148,26 +148,46 @@ export function records(root) {
     .map((d) => path.join(root, d.name))
     .filter((dir) => fs.existsSync(path.join(dir, 'task.json')));
 }
-export function tail(dir, limit = 80) {
+export function taskLogs(dir, task = read(path.join(dir, 'task.json'))) {
+  const limit = 80;
+  const failed = task.status === 'failed' || task.first_failure;
+  // Output rotates after 1 MiB plus one write. Only failures need a
+  // wider search. Keep the same 64 KiB tail per file in every case.
+  const capacity = failed ? 1024 * 1024 + 65536 : 65536;
   let lines = [];
+  let cause;
   for (const name of ['output.log', 'output.prev']) {
     const file = path.join(dir, name);
-    if (!fs.existsSync(file)) continue;
-    const fd = fs.openSync(file, 'r');
+    let fd;
     try {
+      fd = fs.openSync(file, 'r');
       const size = fs.fstatSync(fd).size;
-      const bytes = Buffer.alloc(Math.min(size, 65536));
+      const bytes = Buffer.alloc(Math.min(size, capacity));
       const count = fs.readSync(fd, bytes, 0, bytes.length, size - bytes.length);
-      const batch = bytes.subarray(0, count).toString().split('\n');
-      if (size > bytes.length) batch.shift();
+      if (failed) {
+        // Look for the first diagnostic without allocating an array of
+        // every line. A cause in the older file takes precedence.
+        for (const [line] of bytes.toString('utf8', 0, count).matchAll(/[^\n]+/g)) {
+          if (diagnosticIndex(line, task.first_failure) < 0) continue;
+          cause = line;
+          break;
+        }
+      }
+      if (lines.length >= limit) break;
+      const batch = bytes.subarray(0, count).subarray(-65536).toString().split('\n');
+      if (size > 65536) batch.shift();
       if (batch.at(-1) === '') batch.pop();
       lines = batch.concat(lines);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
     } finally {
-      fs.closeSync(fd);
+      if (fd !== undefined) fs.closeSync(fd);
     }
-    if (lines.length >= limit) break;
+    if (!failed && lines.length >= limit) break;
   }
-  return lines.slice(-limit);
+  const recent = lines.slice(-limit);
+  if (cause && !recent.includes(cause)) return [cause, '…', ...recent.slice(2 - limit)];
+  return recent;
 }
 export function detached(args) {
   return new Promise((resolve, reject) => {

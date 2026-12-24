@@ -15,7 +15,7 @@ import {
   folder,
   status,
   taskId,
-  tail,
+  taskLogs,
   detached,
   identity,
   optional,
@@ -213,7 +213,7 @@ async function handle(req, res, onboarding, readStatus, token, demo, updates) {
         data = await readStatus();
       } else if (route === '/api/tasks' || chat) data = tasks(chat?.[2]);
       else if (job) data = [status(find(job[2]))];
-      else if (logs) data = tail(find(logs[1]));
+      else if (logs) data = taskLogs(find(logs[1]));
       else {
         res.writeHead(404).end();
         return;
